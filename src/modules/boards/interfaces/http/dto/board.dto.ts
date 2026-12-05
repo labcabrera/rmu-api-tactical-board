@@ -4,27 +4,27 @@ import { IsArray, IsInt, IsNumber, IsObject, IsPositive, IsString, Matches, Min,
 import type { BoardUpdate } from '../../../domain/aggregates/tactical-board.js';
 
 class PointDto {
-  @ApiProperty({ description: 'Horizontal position in meters' })
+  @ApiProperty({ description: 'Horizontal position in feet' })
   @IsNumber()
   x: number;
 
-  @ApiProperty({ description: 'Vertical position in meters' })
+  @ApiProperty({ description: 'Vertical position in feet' })
   @IsNumber()
   y: number;
 }
 
 class DimensionsDto {
-  @ApiProperty({ example: 160 })
+  @ApiProperty({ description: 'Width in feet', example: 500 })
   @IsNumber()
   @IsPositive()
   width: number;
 
-  @ApiProperty({ example: 112 })
+  @ApiProperty({ description: 'Height in feet', example: 350 })
   @IsNumber()
   @IsPositive()
   height: number;
 
-  @ApiProperty({ example: 2 })
+  @ApiProperty({ description: 'Side of a grid square in feet', example: 5 })
   @IsNumber()
   @IsPositive()
   grid: number;
@@ -68,6 +68,60 @@ class SceneryDto {
   @ApiProperty({ description: 'Rotation in degrees', example: 0 })
   @IsNumber()
   rotation: number;
+}
+
+class BoardMovementDto {
+  @ApiProperty({ description: 'Movement action of Tactical' })
+  actionId: string;
+
+  @ApiProperty()
+  actorId: string;
+
+  @ApiProperty({ description: 'Round of the action' })
+  round: number;
+
+  @ApiProperty({ type: PointDto, description: 'Position of the actor when the destination was set' })
+  from: PointDto;
+
+  @ApiProperty({ type: PointDto })
+  destination: PointDto;
+
+  @ApiProperty({ type: PointDto, nullable: true, description: 'Where the resolved movement ended; null until it is placed' })
+  to: PointDto | null;
+}
+
+export class MovementParamsDto {
+  @Matches(/^(?!\.{1,2}$)(?!\s*$)[^/\\]+$/)
+  gameId: string;
+
+  @Matches(/^(?!\.{1,2}$)(?!\s*$)[^/\\]+$/)
+  actionId: string;
+}
+
+export class SetMovementDto {
+  @ApiProperty()
+  @IsString()
+  @Matches(/\S/)
+  actorId: string;
+
+  @ApiProperty({ minimum: 0 })
+  @IsInt()
+  @Min(0)
+  round: number;
+
+  @ApiProperty({ type: PointDto })
+  @IsObject()
+  @ValidateNested()
+  @Type(() => PointDto)
+  destination: PointDto;
+}
+
+export class PlaceMovementDto {
+  @ApiProperty({ type: PointDto })
+  @IsObject()
+  @ValidateNested()
+  @Type(() => PointDto)
+  to: PointDto;
 }
 
 export class BoardParamsDto {
@@ -121,4 +175,7 @@ export class BoardDto {
 
   @ApiProperty({ type: [SceneryDto] })
   scenery: SceneryDto[];
+
+  @ApiProperty({ type: [BoardMovementDto], description: 'Movement actions of the round with a destination (workspace spec 106)' })
+  movements: BoardMovementDto[];
 }

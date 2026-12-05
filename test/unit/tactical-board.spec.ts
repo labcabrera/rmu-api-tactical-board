@@ -53,3 +53,67 @@ describe('TacticalBoard', () => {
     expect(board.hasChanges()).toBe(false);
   });
 });
+
+describe('board movements', () => {
+  const ids = new Set(['a', 'b']);
+  const target = { actionId: 'move-1', actorId: 'a', round: 2, destination: { x: 60, y: 10 } };
+
+  function placedBoard() {
+    const board = TacticalBoard.initial('game');
+    board.update(
+      {
+        actorPositions: [
+          { actorId: 'a', position: { x: 10, y: 10 } },
+          { actorId: 'b', position: { x: 20, y: 20 } },
+        ],
+      },
+      ids,
+    );
+    return board;
+  }
+
+  it('starts at the actor, ends where it is placed and goes back when removed', () => {
+    const board = placedBoard();
+    board.setMovement(target, ids);
+    expect(board.movementsFor(ids)).toEqual([{ ...target, from: { x: 10, y: 10 }, to: null }]);
+    expect(board.layoutFor(ids).actorPositions[0].position).toEqual({ x: 10, y: 10 });
+
+    board.setMovement({ ...target, destination: { x: 40, y: 10 } }, ids);
+    expect(board.movementsFor(ids)).toHaveLength(1);
+
+    board.placeMovement('move-1', { x: 35, y: 10 });
+    expect(board.movementsFor(ids)[0].to).toEqual({ x: 35, y: 10 });
+    expect(board.layoutFor(ids).actorPositions).toEqual([
+      { actorId: 'a', position: { x: 35, y: 10 } },
+      { actorId: 'b', position: { x: 20, y: 20 } },
+    ]);
+    expect(() => board.placeMovement('move-1', { x: 1, y: 1 })).toThrow('already placed');
+    expect(() => board.setMovement(target, ids)).toThrow('already placed');
+
+    board.removeMovement('move-1');
+    expect(board.movementsFor(ids)).toEqual([]);
+    expect(board.layoutFor(ids).actorPositions[0].position).toEqual({ x: 10, y: 10 });
+  });
+
+  it('drops the movements of earlier rounds and keeps them through a layout update', () => {
+    const board = placedBoard();
+    board.setMovement(target, ids);
+    board.update({ scenery: [] }, ids);
+    expect(board.movementsFor(ids)).toHaveLength(1);
+    board.setMovement({ actionId: 'move-2', actorId: 'b', round: 3, destination: { x: 1, y: 1 } }, ids);
+    expect(board.movementsFor(ids).map(movement => movement.actionId)).toEqual(['move-2']);
+    expect(board.movementsFor(new Set(['a']))).toEqual([]);
+  });
+
+  it('rejects movements that do not fit the board or the game', () => {
+    const board = placedBoard();
+    expect(() => board.setMovement({ ...target, actorId: 'other' }, ids)).toThrow('does not belong');
+    expect(() => board.setMovement({ ...target, destination: { x: 501, y: 1 } }, ids)).toThrow('outside the board');
+    expect(() => TacticalBoard.initial('game').setMovement(target, ids)).toThrow('not on the board');
+    expect(() => board.placeMovement('missing', { x: 1, y: 1 })).toThrow('not found');
+    expect(() => board.removeMovement('missing')).toThrow('not found');
+    board.setMovement(target, ids);
+    expect(() => board.setMovement({ ...target, actorId: 'b' }, ids)).toThrow('another actor');
+    expect(() => board.placeMovement('move-1', { x: -1, y: 1 })).toThrow('outside the board');
+  });
+});

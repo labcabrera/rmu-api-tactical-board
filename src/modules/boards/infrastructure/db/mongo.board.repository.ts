@@ -17,8 +17,8 @@ export class MongoBoardRepository implements BoardRepository, OnModuleInit {
   async findByGameId(gameId: string): Promise<TacticalBoard | null> {
     const doc = await this.model.findOne({ gameId }).lean().exec();
     if (!doc) return null;
-    const { dimensions, actorPositions, scenery, version } = doc;
-    return TacticalBoard.fromLayout(gameId, version, { dimensions, actorPositions, scenery });
+    const { dimensions, actorPositions, scenery, version, movements } = doc;
+    return TacticalBoard.fromLayout(gameId, version, { dimensions, actorPositions, scenery }, movements ?? []);
   }
 
   async create(board: TacticalBoard): Promise<void> {

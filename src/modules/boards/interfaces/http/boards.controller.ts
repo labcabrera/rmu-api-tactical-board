@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Put, Req, UseGuards } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { ApiOkResponse, ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger';
 import { ExtractJwt } from 'passport-jwt';
@@ -6,10 +6,15 @@ import { UnauthorizedError } from '../../../shared/domain/errors/errors.js';
 import { JwtAuthGuard } from '../../../shared/infrastructure/security/jwt-auth.guard.js';
 import { ApiErrors } from '../../../shared/interfaces/http/api-errors.decorator.js';
 import type { AuthenticatedRequest } from '../../../shared/interfaces/http/authenticated-request.js';
+import {
+  PlaceBoardMovementCommand,
+  RemoveBoardMovementCommand,
+  SetBoardMovementCommand,
+} from '../../application/cqrs/commands/board-movement.commands.js';
 import { UpdateBoardCommand } from '../../application/cqrs/commands/update-board.command.js';
 import { GetBoardQuery } from '../../application/cqrs/queries/get-board.query.js';
 import { BoardGameDto } from './dto/board-game.dto.js';
-import { BoardDto, BoardParamsDto, UpdateBoardDto } from './dto/board.dto.js';
+import { BoardDto, BoardParamsDto, MovementParamsDto, PlaceMovementDto, SetMovementDto, UpdateBoardDto } from './dto/board.dto.js';
 
 const bearerToken = ExtractJwt.fromAuthHeaderAsBearerToken();
 
@@ -18,6 +23,13 @@ const tacticalErrors = {
   404: 'Tactical game not found',
   502: 'Tactical failed to return valid game data',
   504: 'Tactical did not answer in time',
+};
+
+const movementErrors = {
+  ...tacticalErrors,
+  403: 'Access denied to the tactical game or permission to act in it is missing',
+  404: 'Tactical game, board or movement not found',
+  409: 'The movement is already placed',
 };
 
 @ApiTags('Tactical boards')
@@ -44,6 +56,38 @@ export class BoardsController {
   @ApiErrors({ ...tacticalErrors, 400: 'Invalid layout', 409: 'Board version conflict' })
   update(@Param() { gameId }: BoardParamsDto, @Body() update: UpdateBoardDto, @Req() request: AuthenticatedRequest): Promise<BoardDto> {
     return this.commands.execute(new UpdateBoardCommand(gameId, readToken(request), update));
+  }
+
+  @Put('movements/:actionId')
+  @ApiOperation({ operationId: 'setBoardMovement', summary: 'Set the destination of a movement action' })
+  @ApiOkResponse({ type: BoardDto })
+  @ApiErrors({ ...movementErrors, 400: 'Invalid destination, or the actor is not on the board' })
+  setMovement(
+    @Param() { gameId, actionId }: MovementParamsDto,
+    @Body() { actorId, round, destination }: SetMovementDto,
+    @Req() request: AuthenticatedRequest,
+  ): Promise<BoardDto> {
+    return this.commands.execute(new SetBoardMovementCommand(gameId, readToken(request), { actionId, actorId, round, destination }));
+  }
+
+  @Patch('movements/:actionId/place')
+  @ApiOperation({ operationId: 'placeBoardMovement', summary: 'End a resolved movement at a point and move its actor there' })
+  @ApiOkResponse({ type: BoardDto })
+  @ApiErrors({ ...movementErrors, 400: 'Invalid position' })
+  placeMovement(
+    @Param() { gameId, actionId }: MovementParamsDto,
+    @Body() { to }: PlaceMovementDto,
+    @Req() request: AuthenticatedRequest,
+  ): Promise<BoardDto> {
+    return this.commands.execute(new PlaceBoardMovementCommand(gameId, readToken(request), actionId, to));
+  }
+
+  @Delete('movements/:actionId')
+  @ApiOperation({ operationId: 'removeBoardMovement', summary: 'Remove a movement; a placed one takes its actor back' })
+  @ApiOkResponse({ type: BoardDto })
+  @ApiErrors(movementErrors)
+  removeMovement(@Param() { gameId, actionId }: MovementParamsDto, @Req() request: AuthenticatedRequest): Promise<BoardDto> {
+    return this.commands.execute(new RemoveBoardMovementCommand(gameId, readToken(request), actionId));
   }
 }
 
