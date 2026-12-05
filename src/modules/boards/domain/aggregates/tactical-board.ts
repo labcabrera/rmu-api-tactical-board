@@ -3,7 +3,11 @@ import { ConflictError, NotFoundError, ValidationError } from '../../../shared/d
 
 export type Point = { x: number; y: number };
 export type BoardDimensions = { width: number; height: number; grid: number };
-export type ActorPosition = { actorId: string; position: Point };
+/**
+ * Where a token is and, once it is known, where its actor faces: degrees clockwise from the positive x axis (0 right,
+ * 90 down, as the board is drawn), from 0 up to 360.
+ */
+export type ActorPosition = { actorId: string; position: Point; facing?: number };
 export type Scenery = { id: string; kind: string; position: Point; scale: number; rotation: number };
 
 /**
@@ -76,10 +80,27 @@ export class TacticalBoard extends BaseAggregateRoot<BoardProps> {
     if (movement.to) throw new ConflictError(`Movement ${actionId} is already placed`, 'movement-placed');
     checkPosition(to, this.props.dimensions);
     const point = { x: to.x, y: to.y };
+    // Whoever moves faces the way it goes; a movement that covers no ground turns nobody.
+    const moved = Math.hypot(point.x - movement.from.x, point.y - movement.from.y) > 0.05;
+    const facing = moved ? normalizeFacing((Math.atan2(point.y - movement.from.y, point.x - movement.from.x) * 180) / Math.PI) : undefined;
     this.props = {
       ...this.props,
       movements: this.props.movements.map(each => (each.actionId === actionId ? { ...each, to: point } : each)),
-      actorPositions: this.moveActor(movement.actorId, point),
+      actorPositions: this.moveActor(movement.actorId, point, facing),
+    };
+  }
+
+  /** Turns the actor on the board to face that way. */
+  setFacing(actorId: string, facing: number, actorIds: ReadonlySet<string>): void {
+    if (!actorIds.has(actorId)) throw new ValidationError(`Actor ${actorId} does not belong to this game`);
+    if (!Number.isFinite(facing)) throw new ValidationError('Invalid facing');
+    const entry = this.props.actorPositions.find(each => each.actorId === actorId);
+    if (!entry) throw new ValidationError(`Actor ${actorId} is not on the board`, 'actor-not-placed');
+    const degrees = normalizeFacing(facing);
+    if (entry.facing === degrees) return;
+    this.props = {
+      ...this.props,
+      actorPositions: this.props.actorPositions.map(each => (each.actorId === actorId ? { ...each, facing: degrees } : each)),
     };
   }
 
@@ -100,8 +121,10 @@ export class TacticalBoard extends BaseAggregateRoot<BoardProps> {
   }
 
   /** A token taken off the board in the meantime stays off. */
-  private moveActor(actorId: string, position: Point): ActorPosition[] {
-    return this.props.actorPositions.map(entry => (entry.actorId === actorId ? { actorId, position } : entry));
+  private moveActor(actorId: string, position: Point, facing?: number): ActorPosition[] {
+    return this.props.actorPositions.map(entry =>
+      entry.actorId === actorId ? withFacing({ actorId, position }, facing ?? entry.facing) : entry,
+    );
   }
 
   layoutFor(actorIds: ReadonlySet<string>): BoardLayout {
@@ -125,8 +148,10 @@ export class TacticalBoard extends BaseAggregateRoot<BoardProps> {
       throw new ValidationError('Board dimensions must be positive and the grid must fit both axes');
     }
 
+    const known = new Map(this.props.actorPositions.map(entry => [entry.actorId, entry.facing]));
     const positionedActors = new Set<string>();
-    for (const { actorId, position } of actorPositions) {
+    for (const { actorId, position, facing } of actorPositions) {
+      if (facing !== undefined && !Number.isFinite(facing)) throw new ValidationError('Invalid facing');
       if (!actorIds.has(actorId)) throw new ValidationError(`Actor ${actorId} does not belong to this game`);
       if (positionedActors.has(actorId)) throw new ValidationError(`Duplicate position for actor ${actorId}`);
       positionedActors.add(actorId);
@@ -145,11 +170,25 @@ export class TacticalBoard extends BaseAggregateRoot<BoardProps> {
     this.props = {
       id: this.id,
       dimensions: { width, height, grid },
-      actorPositions: actorPositions.map(({ actorId, position: { x, y } }) => ({ actorId, position: { x, y } })),
+      // A layout that says nothing of where an actor faces keeps what the board knew.
+      actorPositions: actorPositions.map(({ actorId, position: { x, y }, facing }) =>
+        withFacing({ actorId, position: { x, y } }, facing ?? known.get(actorId)),
+      ),
       scenery: scenery.map(({ id, kind, position: { x, y }, scale, rotation }) => ({ id, kind, position: { x, y }, scale, rotation })),
       movements: this.props.movements,
     };
   }
+}
+
+/** Degrees from 0 up to 360, with one decimal. */
+function normalizeFacing(degrees: number): number {
+  const turned = ((degrees % 360) + 360) % 360;
+  const rounded = Math.round(turned * 10) / 10;
+  return rounded >= 360 ? 0 : rounded;
+}
+
+function withFacing(entry: ActorPosition, facing: number | undefined): ActorPosition {
+  return facing === undefined ? entry : { ...entry, facing: normalizeFacing(facing) };
 }
 
 function isPositive(value: number): boolean {

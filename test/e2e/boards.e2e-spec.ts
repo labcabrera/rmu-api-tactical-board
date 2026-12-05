@@ -308,12 +308,23 @@ describe('Tactical boards HTTP API', () => {
       from: position.position,
       to: { x: 120, y: 5 },
     });
-    expect((placed.body as BoardDocument).actorPositions[0]).toEqual({ actorId: 'wolf-1', position: { x: 120, y: 5 } });
+    // The actor ends where the movement does, facing the way it went.
+    expect((placed.body as BoardDocument).actorPositions[0]).toMatchObject({ actorId: 'wolf-1', position: { x: 120, y: 5 } });
+    expect((placed.body as BoardDocument).actorPositions[0].facing).toEqual(expect.any(Number));
     await send('patch', `${movements}/move-1/place`, { to: { x: 1, y: 5 } }).expect(409);
     await send('patch', `${movements}/move-9/place`, { to: { x: 1, y: 5 } }).expect(404);
 
     const removed = await send('delete', `${movements}/move-1`).expect(200);
-    expect((removed.body as BoardDocument).actorPositions[0]).toEqual(position);
+    expect((removed.body as BoardDocument).actorPositions[0]).toMatchObject(position);
+
+    // Anyone who acts turns a token; readers do not.
+    const facing = '/v1/tactical-boards/game/actors/wolf-1/facing';
+    await send('put', facing, { facing: 45 }, 'read').expect(403);
+    await send('put', facing, { facing: 'north' }).expect(400);
+    await send('put', '/v1/tactical-boards/game/actors/nobody/facing', { facing: 45 }).expect(400);
+    const turned = await send('put', facing, { facing: 405 }).expect(200);
+    expect((turned.body as BoardDocument).actorPositions[0]).toEqual({ ...position, facing: 45 });
+    expect(await boards().findOne({ gameId: 'game' })).toMatchObject({ actorPositions: [{ actorId: 'wolf-1', facing: 45 }, {}] });
     expect(moves(removed).map(each => each.actionId)).toEqual(['move-2']);
     // The layout of the manager still needs the current version.
     await patch({ scenery: [], version: 1 }).expect(409);

@@ -5,7 +5,12 @@ import type { TacticalBoard } from '../../../domain/aggregates/tactical-board.js
 import { BOARD_REPOSITORY, type BoardRepository } from '../../ports/board-repository.port.js';
 import { TACTICAL_GAME, type TacticalGamePort } from '../../ports/tactical-game.port.js';
 import { type BoardView, boardView } from '../board-view.js';
-import { PlaceBoardMovementCommand, RemoveBoardMovementCommand, SetBoardMovementCommand } from '../commands/board-movement.commands.js';
+import {
+  PlaceBoardMovementCommand,
+  RemoveBoardMovementCommand,
+  SetActorFacingCommand,
+  SetBoardMovementCommand,
+} from '../commands/board-movement.commands.js';
 
 /** Two participants moving different tokens write the same document: the loser reads it again and applies its change. */
 const ATTEMPTS = 5;
@@ -54,6 +59,16 @@ export class PlaceBoardMovementHandler implements ICommandHandler<PlaceBoardMove
 
   execute({ gameId, token, actionId, to }: PlaceBoardMovementCommand) {
     return this.writer.apply(gameId, token, board => board.placeMovement(actionId, to));
+  }
+}
+
+/** Turning a token is, like moving it, something any participant who acts in the game does. */
+@CommandHandler(SetActorFacingCommand)
+export class SetActorFacingHandler implements ICommandHandler<SetActorFacingCommand> {
+  constructor(private readonly writer: BoardMovementWriter) {}
+
+  execute({ gameId, token, actorId, facing }: SetActorFacingCommand) {
+    return this.writer.apply(gameId, token, (board, actorIds) => board.setFacing(actorId, facing, actorIds));
   }
 }
 

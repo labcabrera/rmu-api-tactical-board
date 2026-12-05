@@ -20,7 +20,7 @@ const dimensions = new Schema<BoardDimensions>(
 );
 
 const actorPosition = new Schema<ActorPosition>(
-  { actorId: { type: String, required: true }, position: { type: point, required: true } },
+  { actorId: { type: String, required: true }, position: { type: point, required: true }, facing: { type: Number, required: false } },
   { _id: false },
 );
 

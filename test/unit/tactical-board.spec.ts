@@ -84,7 +84,8 @@ describe('board movements', () => {
     board.placeMovement('move-1', { x: 35, y: 10 });
     expect(board.movementsFor(ids)[0].to).toEqual({ x: 35, y: 10 });
     expect(board.layoutFor(ids).actorPositions).toEqual([
-      { actorId: 'a', position: { x: 35, y: 10 } },
+      // It moved to the right: it faces that way.
+      { actorId: 'a', position: { x: 35, y: 10 }, facing: 0 },
       { actorId: 'b', position: { x: 20, y: 20 } },
     ]);
     expect(() => board.placeMovement('move-1', { x: 1, y: 1 })).toThrow('already placed');
@@ -93,6 +94,37 @@ describe('board movements', () => {
     board.removeMovement('move-1');
     expect(board.movementsFor(ids)).toEqual([]);
     expect(board.layoutFor(ids).actorPositions[0].position).toEqual({ x: 10, y: 10 });
+  });
+
+  it('turns an actor, keeps where it faces through a layout update and turns it the way it moves', () => {
+    const board = placedBoard();
+    board.setFacing('a', 450, ids);
+    expect(board.layoutFor(ids).actorPositions[0]).toEqual({ actorId: 'a', position: { x: 10, y: 10 }, facing: 90 });
+    board.setFacing('b', -90, ids);
+    expect(board.layoutFor(ids).actorPositions[1].facing).toBe(270);
+
+    // The editor moves the token and says nothing of where it faces.
+    board.update({ actorPositions: [{ actorId: 'a', position: { x: 12, y: 10 } }] }, ids);
+    expect(board.layoutFor(ids).actorPositions).toEqual([{ actorId: 'a', position: { x: 12, y: 10 }, facing: 90 }]);
+
+    board.setMovement({ ...target, destination: { x: 12, y: 60 } }, ids);
+    board.placeMovement('move-1', { x: 12, y: 30 });
+    expect(board.layoutFor(ids).actorPositions[0].facing).toBe(90);
+    board.setMovement({ ...target, actionId: 'move-2', destination: { x: 2, y: 30 } }, ids);
+    board.placeMovement('move-2', { x: 2, y: 30 });
+    expect(board.layoutFor(ids).actorPositions[0].facing).toBe(180);
+    // A movement that covers no ground turns nobody.
+    board.setMovement({ ...target, actionId: 'move-3' }, ids);
+    board.placeMovement('move-3', { x: 2, y: 30 });
+    expect(board.layoutFor(ids).actorPositions[0].facing).toBe(180);
+  });
+
+  it('rejects a facing for an actor that is not on the board or in the game', () => {
+    const board = placedBoard();
+    expect(() => board.setFacing('ghost', 10, ids)).toThrow('does not belong');
+    expect(() => board.setFacing('a', Number.NaN, ids)).toThrow('Invalid facing');
+    const empty = TacticalBoard.initial('game');
+    expect(() => empty.setFacing('a', 10, ids)).toThrow('not on the board');
   });
 
   it('drops the movements of earlier rounds and keeps them through a layout update', () => {
