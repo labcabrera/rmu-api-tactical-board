@@ -32,7 +32,12 @@ describe('board workflow', () => {
       board = value.restoreVersion(value.version + 1);
       return Promise.resolve();
     });
-    const repository = { findByGameId, create, update };
+    const deleteByGameId = vi.fn<BoardRepository['deleteByGameId']>(() => {
+      const had = board !== null;
+      board = null;
+      return Promise.resolve(had);
+    });
+    const repository = { findByGameId, create, update, deleteByGameId };
     const getGame = vi.fn<TacticalGamePort['getGame']>().mockResolvedValue(game);
     const tactical = { getGame };
     return {

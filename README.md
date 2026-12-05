@@ -4,7 +4,7 @@ Stores a tactical game's board dimensions, actor positions and scenery. The API 
 
 ## Run locally
 
-Use Node.js 24 and pnpm 10. Run MongoDB, Keycloak and Tactical through `rmu-platform`, or point the environment variables at running instances.
+Use Node.js 24 and pnpm 10. Run MongoDB, Kafka, Keycloak and Tactical through `rmu-platform`, or point the environment variables at running instances.
 
 ```sh
 nvm use
@@ -13,7 +13,7 @@ cp .env.example .env
 pnpm start:dev
 ```
 
-The local API listens on port 3013. `RMU_MONGO_TACTICAL_BOARD_URI` points to the `rmu-tactical-board` database, `RMU_API_TACTICAL_URI` includes the `/v1` prefix and `RMU_IAM_JWK_URI`, `RMU_IAM_ISSUER_URI` and `RMU_IAM_AUDIENCE` configure JWT validation. See `.env.example` for HTTP settings and `.env.docker.example` for container settings.
+The local API listens on port 3013. `RMU_MONGO_TACTICAL_BOARD_URI` points to the `rmu-tactical-board` database, `RMU_API_TACTICAL_URI` includes the `/v1` prefix and `RMU_IAM_JWK_URI`, `RMU_IAM_ISSUER_URI` and `RMU_IAM_AUDIENCE` configure JWT validation. `RMU_KAFKA_BROKERS`, `RMU_KAFKA_CLIENT_ID` and `RMU_KAFKA_CONSUMER_GROUP_ID` connect the consumer of events; the service does not start without Kafka. See `.env.example` for HTTP settings and `.env.docker.example` for container settings.
 
 For Docker on the platform network, copy `.env.docker.example` to `.env.docker` and run `make docker-run`. The platform starts the service with its `apis` profile. To use a local image through the gateway, run these commands from `rmu-platform`.
 
@@ -64,5 +64,7 @@ make check
 pnpm test:cov
 pnpm build
 ```
+
+When a tactical game is deleted, Tactical publishes `internal.rmu-tactical.game.deleted.v1` and this service deletes the board of that game (workspace spec 108). It only consumes; a game without a board and an event delivered twice are not errors. Boards left behind by a lost event are removed with migration `088` of `rmu-platform`.
 
 The end-to-end suite runs against a local test JWKS, a simulated Tactical HTTP server and a disposable MongoDB instance. Commits use Conventional Commits. The release workflow follows the other APIs with `make create-release` from `develop`.

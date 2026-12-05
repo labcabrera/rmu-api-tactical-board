@@ -8,6 +8,7 @@ import {
   RemoveBoardMovementHandler,
   SetBoardMovementHandler,
 } from './application/cqrs/handlers/board-movement.handlers.js';
+import { DeleteBoardByGameIdHandler } from './application/cqrs/handlers/delete-board-by-game-id.handler.js';
 import { GetBoardHandler } from './application/cqrs/handlers/get-board.handler.js';
 import { UpdateBoardHandler } from './application/cqrs/handlers/update-board.handler.js';
 import { BOARD_REPOSITORY } from './application/ports/board-repository.port.js';
@@ -16,10 +17,11 @@ import { MongoBoardRepository } from './infrastructure/db/mongo.board.repository
 import { HttpTacticalGameAdapter } from './infrastructure/http/http-tactical-game.adapter.js';
 import { BOARD_MODEL, boardSchema } from './infrastructure/persistence/models/board.model.js';
 import { BoardsController } from './interfaces/http/boards.controller.js';
+import { TacticalGameKafkaConsumer } from './interfaces/messaging/kafka.tactical-game.consumer.js';
 
 @Module({
   imports: [CqrsModule.forRoot(), MongooseModule.forFeature([{ name: BOARD_MODEL, schema: boardSchema }]), SharedModule],
-  controllers: [BoardsController],
+  controllers: [BoardsController, TacticalGameKafkaConsumer],
   providers: [
     GetBoardHandler,
     UpdateBoardHandler,
@@ -27,6 +29,7 @@ import { BoardsController } from './interfaces/http/boards.controller.js';
     SetBoardMovementHandler,
     PlaceBoardMovementHandler,
     RemoveBoardMovementHandler,
+    DeleteBoardByGameIdHandler,
     { provide: BOARD_REPOSITORY, useClass: MongoBoardRepository },
     { provide: TACTICAL_GAME, useClass: HttpTacticalGameAdapter },
   ],
