@@ -17,6 +17,7 @@ import { TACTICAL_GAME } from './application/ports/tactical-game.port.js';
 import { MongoBoardRepository } from './infrastructure/db/mongo.board.repository.js';
 import { HttpTacticalGameAdapter } from './infrastructure/http/http-tactical-game.adapter.js';
 import { BOARD_MODEL, boardSchema } from './infrastructure/persistence/models/board.model.js';
+import { BoardStreamGuard } from './interfaces/http/board-stream.guard.js';
 import { BoardsController } from './interfaces/http/boards.controller.js';
 import { TacticalGameKafkaConsumer } from './interfaces/messaging/kafka.tactical-game.consumer.js';
 
@@ -32,6 +33,7 @@ import { TacticalGameKafkaConsumer } from './interfaces/messaging/kafka.tactical
     RemoveBoardMovementHandler,
     SetActorFacingHandler,
     DeleteBoardByGameIdHandler,
+    BoardStreamGuard,
     { provide: BOARD_REPOSITORY, useClass: MongoBoardRepository },
     { provide: TACTICAL_GAME, useClass: HttpTacticalGameAdapter },
   ],

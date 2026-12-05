@@ -13,13 +13,17 @@ describe('tactical game deleted', () => {
 
   function setup() {
     const execute = vi.fn().mockResolvedValue(true);
-    return { consumer: new TacticalGameKafkaConsumer({ execute } as unknown as CommandBus), execute };
+    const close = vi.fn();
+    const notifier = { close, notify: vi.fn(), stream: vi.fn() };
+    return { consumer: new TacticalGameKafkaConsumer({ execute } as unknown as CommandBus, notifier), execute, close };
   }
 
   it('deletes the board of the game of the event', async () => {
-    const { consumer, execute } = setup();
+    const { consumer, execute, close } = setup();
     await consumer.handleGameDeleted({ data: { id: 'game-1' } }, context);
     expect(execute).toHaveBeenCalledWith(new DeleteBoardByGameIdCommand('game-1'));
+    // Its live streams end with it (workspace spec 111).
+    expect(close).toHaveBeenCalledWith('game-1');
   });
 
   it.each([undefined, null, {}, { data: {} }, { data: { id: 7 } }, { data: { id: '' } }])('drops %j', async event => {

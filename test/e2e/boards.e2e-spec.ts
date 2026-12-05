@@ -330,6 +330,72 @@ describe('Tactical boards HTTP API', () => {
     await patch({ scenery: [], version: 1 }).expect(409);
   });
 
+  it('tells whoever reads the game of the changes of the board, and ends with the game [spec 111]', async () => {
+    const address = app.getHttpServer().address() as { port: number };
+    const controller = new AbortController();
+    const response = await fetch(`http://127.0.0.1:${address.port}/v1/tactical-boards/game/events`, {
+      headers: { Authorization: tokens.read },
+      signal: controller.signal,
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toContain('text/event-stream');
+    const sent: { event: string; data: Record<string, unknown> }[] = [];
+    let ended = false;
+    const reading = (async () => {
+      const decoder = new TextDecoder();
+      let buffer = '';
+      try {
+        for await (const chunk of response.body!) {
+          buffer += decoder.decode(chunk as Uint8Array, { stream: true });
+          let cut: number;
+          while ((cut = buffer.indexOf('\n\n')) >= 0) {
+            const lines = buffer.slice(0, cut).split('\n');
+            buffer = buffer.slice(cut + 2);
+            const field = (name: string) => lines.find(line => line.startsWith(`${name}: `))?.slice(name.length + 2);
+            const event = field('event');
+            if (event) sent.push({ event, data: JSON.parse(field('data') ?? '{}') as Record<string, unknown> });
+          }
+        }
+      } catch {
+        // Aborted by the test.
+      }
+      ended = true;
+    })();
+    const until = async (check: () => boolean) => {
+      for (let attempt = 0; attempt < 100 && !check(); attempt++) await new Promise(resolve => setTimeout(resolve, 20));
+      expect(check()).toBe(true);
+    };
+    await until(() => sent.some(each => each.event === 'ready'));
+
+    await patch({ actorPositions: [position, secondPosition] }).expect(200);
+    await agent()
+      .put('/v1/tactical-boards/game/actors/wolf-1/facing')
+      .set('Authorization', tokens.act)
+      .set('X-RMU-Client', 'tab-7')
+      .send({ facing: 90 })
+      .expect(200);
+    await until(() => sent.some(each => each.event === 'board.actor-faced'));
+    expect(sent.map(each => each.event).filter(event => event.startsWith('board.'))).toEqual(['board.layout-updated', 'board.actor-faced']);
+    expect(sent.at(-1)?.data).toMatchObject({
+      gameId: 'game',
+      client: 'tab-7',
+      by: { userId: expect.any(String) as string },
+      entity: { kind: 'board', id: 'game', version: 2 },
+      summary: { actorId: 'wolf-1' },
+    });
+    // A write that fails tells nobody.
+    await agent().put('/v1/tactical-boards/game/actors/nobody/facing').set('Authorization', tokens.act).send({ facing: 1 }).expect(400);
+
+    const context = { getTopic: () => TACTICAL_GAME_DELETED_TOPIC } as KafkaContext;
+    await app.get(TacticalGameKafkaConsumer).handleGameDeleted({ data: { id: 'game' } }, context);
+    await until(() => ended);
+    expect(sent.filter(each => each.event.startsWith('board.'))).toHaveLength(2);
+    controller.abort();
+    await reading;
+
+    await agent().get('/v1/tactical-boards/game/events').expect(401);
+  });
+
   it('deletes the board of a deleted tactical game and no other [spec 108]', async () => {
     const context = { getTopic: () => TACTICAL_GAME_DELETED_TOPIC } as KafkaContext;
     const consumer = app.get(TacticalGameKafkaConsumer);

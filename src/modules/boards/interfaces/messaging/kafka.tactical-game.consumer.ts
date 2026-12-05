@@ -1,6 +1,7 @@
-import { Controller, Logger } from '@nestjs/common';
+import { Controller, Inject, Logger } from '@nestjs/common';
 import { CommandBus } from '@nestjs/cqrs';
 import { Ctx, EventPattern, KafkaContext, Payload } from '@nestjs/microservices';
+import { GAME_NOTIFIER, type GameNotifier } from '../../../shared/application/ports/game-notifier.port.js';
 import { DeleteBoardByGameIdCommand } from '../../application/cqrs/commands/delete-board-by-game-id.command.js';
 
 export const TACTICAL_GAME_DELETED_TOPIC = 'internal.rmu-tactical.game.deleted.v1';
@@ -12,7 +13,10 @@ type TacticalGameEvent = { data?: { id?: unknown } } | null | undefined;
 export class TacticalGameKafkaConsumer {
   private readonly logger = new Logger(TacticalGameKafkaConsumer.name);
 
-  constructor(private readonly commandBus: CommandBus) {}
+  constructor(
+    private readonly commandBus: CommandBus,
+    @Inject(GAME_NOTIFIER) private readonly notifier: GameNotifier,
+  ) {}
 
   /**
    * A deleted game takes its board with it. A message without the id of the game is dropped, since delivering it again
@@ -26,5 +30,7 @@ export class TacticalGameKafkaConsumer {
       return;
     }
     await this.commandBus.execute(new DeleteBoardByGameIdCommand(gameId));
+    // Workspace spec 111: nobody is left to tell.
+    this.notifier.close(gameId);
   }
 }
