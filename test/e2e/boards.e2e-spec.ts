@@ -125,7 +125,14 @@ describe('Tactical boards HTTP API', () => {
           access,
           actors: baseGame.actors.map(({ id, name, type, faction }) => ({ id, name, type, faction })),
         },
-        board: { gameId: 'game', version: 0, dimensions: { width: 160, height: 112, grid: 2 }, actorPositions: [], scenery: [] },
+        board: {
+          gameId: 'game',
+          version: 0,
+          dimensions: { width: 500, height: 350, grid: 5 },
+          actorPositions: [],
+          scenery: [],
+          movements: [],
+        },
       });
     }
     expect(calls).toEqual(Object.values(tokens).map(authorization => ({ url: '/v1/tactical-games/game', authorization })));
@@ -138,10 +145,10 @@ describe('Tactical boards HTTP API', () => {
     const dimensions = { width: 180, height: 120, grid: 3 };
     const layout = { dimensions, actorPositions: [position, secondPosition], scenery: [tree] };
     const saved = await patch({ ...layout, version: 0 }).expect(200);
-    expect(saved.body).toEqual({ gameId: 'game', version: 1, ...layout });
+    expect(saved.body).toEqual({ gameId: 'game', version: 1, ...layout, movements: [] });
     const doc = await boards().findOne({ gameId: 'game' });
     expect(doc).toMatchObject({ gameId: 'game', version: 1, ...layout });
-    expect(Object.keys(doc ?? {}).sort()).toEqual(['_id', 'actorPositions', 'dimensions', 'gameId', 'scenery', 'version']);
+    expect(Object.keys(doc ?? {}).sort()).toEqual(['_id', 'actorPositions', 'dimensions', 'gameId', 'movements', 'scenery', 'version']);
 
     game.name = 'Old bridge';
     const fresh = await get().expect(200);
@@ -264,6 +271,46 @@ describe('Tactical boards HTTP API', () => {
     reply = { bodyDelay: true };
     await patch({ scenery: [] }).expect(504);
     expect(await boards().findOne({ gameId: 'game' })).toMatchObject({ scenery: [tree], version: 1 });
+  });
+
+  it('sets, places and removes movements for anyone who acts, without a client version', async () => {
+    const movements = '/v1/tactical-boards/game/movements';
+    const send = (method: 'put' | 'patch' | 'delete', url: string, body?: object, access: keyof typeof tokens = 'act') =>
+      agent()[method](url).set('Authorization', tokens[access]).send(body);
+    const target = { actorId: 'wolf-1', round: 1, destination: { x: 150, y: 5 } };
+    const moves = (response: { body: unknown }) => (response.body as BoardDocument).movements ?? [];
+
+    await send('put', `${movements}/move-1`, target).expect(404);
+    await patch({ actorPositions: [position, secondPosition] }).expect(200);
+    await send('put', `${movements}/move-1`, target, 'read').expect(403);
+    await send('put', `${movements}/move-1`, { ...target, destination: { x: 900, y: 5 } }).expect(400);
+    await send('put', `${movements}/move-1`, { ...target, round: -1 }).expect(400);
+
+    // Two participants at once: both changes are stored.
+    const [first, second] = await Promise.all([
+      send('put', `${movements}/move-1`, target),
+      send('put', `${movements}/move-2`, { actorId: 'wolf-2', round: 1, destination: { x: 10, y: 10 } }, 'manage'),
+    ]);
+    expect([first.status, second.status]).toEqual([200, 200]);
+    const loaded = await get('read').expect(200);
+    expect((loaded.body as { board: BoardDocument }).board).toMatchObject({ version: 3, movements: [{}, {}] });
+
+    const placed = await send('patch', `${movements}/move-1/place`, { to: { x: 120, y: 5 } }).expect(200);
+    expect(moves(placed).find(each => each.actionId === 'move-1')).toEqual({
+      actionId: 'move-1',
+      ...target,
+      from: position.position,
+      to: { x: 120, y: 5 },
+    });
+    expect((placed.body as BoardDocument).actorPositions[0]).toEqual({ actorId: 'wolf-1', position: { x: 120, y: 5 } });
+    await send('patch', `${movements}/move-1/place`, { to: { x: 1, y: 5 } }).expect(409);
+    await send('patch', `${movements}/move-9/place`, { to: { x: 1, y: 5 } }).expect(404);
+
+    const removed = await send('delete', `${movements}/move-1`).expect(200);
+    expect((removed.body as BoardDocument).actorPositions[0]).toEqual(position);
+    expect(moves(removed).map(each => each.actionId)).toEqual(['move-2']);
+    // The layout of the manager still needs the current version.
+    await patch({ scenery: [], version: 1 }).expect(409);
   });
 
   it('serves the shared health, info and OpenAPI endpoints', async () => {

@@ -2,6 +2,12 @@ import { Module } from '@nestjs/common';
 import { CqrsModule } from '@nestjs/cqrs';
 import { MongooseModule } from '@nestjs/mongoose';
 import { SharedModule } from '../shared/shared.module.js';
+import {
+  BoardMovementWriter,
+  PlaceBoardMovementHandler,
+  RemoveBoardMovementHandler,
+  SetBoardMovementHandler,
+} from './application/cqrs/handlers/board-movement.handlers.js';
 import { GetBoardHandler } from './application/cqrs/handlers/get-board.handler.js';
 import { UpdateBoardHandler } from './application/cqrs/handlers/update-board.handler.js';
 import { BOARD_REPOSITORY } from './application/ports/board-repository.port.js';
@@ -17,6 +23,10 @@ import { BoardsController } from './interfaces/http/boards.controller.js';
   providers: [
     GetBoardHandler,
     UpdateBoardHandler,
+    BoardMovementWriter,
+    SetBoardMovementHandler,
+    PlaceBoardMovementHandler,
+    RemoveBoardMovementHandler,
     { provide: BOARD_REPOSITORY, useClass: MongoBoardRepository },
     { provide: TACTICAL_GAME, useClass: HttpTacticalGameAdapter },
   ],
