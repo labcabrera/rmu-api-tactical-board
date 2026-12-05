@@ -1,36 +1,32 @@
-= RMU Tactical Board API
-:toc: left
+# RMU Tactical Board API
 
 Stores a tactical game's board dimensions, actor positions and scenery. The API loads the game, its actors and the caller's permissions from `rmu-api-tactical` for `rmu-mfe-tactical-board`.
 
-== Run locally
+## Run locally
 
 Use Node.js 24 and pnpm 10. Run MongoDB, Keycloak and Tactical through `rmu-platform`, or point the environment variables at running instances.
 
-[source,sh]
-----
+```sh
 nvm use
 pnpm install --frozen-lockfile
 cp .env.example .env
 pnpm start:dev
-----
+```
 
 The local API listens on port 3013. `RMU_MONGO_TACTICAL_BOARD_URI` points to the `rmu-tactical-board` database, `RMU_API_TACTICAL_URI` includes the `/v1` prefix and `RMU_IAM_JWK_URI`, `RMU_IAM_ISSUER_URI` and `RMU_IAM_AUDIENCE` configure JWT validation. See `.env.example` for HTTP settings and `.env.docker.example` for container settings.
 
 For Docker on the platform network, copy `.env.docker.example` to `.env.docker` and run `make docker-run`. The platform starts the service with its `apis` profile. To use a local image through the gateway, run these commands from `rmu-platform`.
 
-[source,sh]
-----
+```sh
 make build-local p=rmu-api-tactical-board
 COMPOSE_PROFILES=infrastructure,apis,gateway RMU_API_TACTICAL_BOARD_VERSION=local docker compose up -d
-----
+```
 
-== HTTP API
+## HTTP API
 
 Use `GET /v1/tactical-boards/{gameId}` directly or `GET /api/tactical-board/v1/tactical-boards/{gameId}` through the gateway. Send the user's Keycloak access token as an Authorization bearer token.
 
-[source,json]
-----
+```json
 {
   "game": {
     "id": "bridge",
@@ -51,7 +47,7 @@ Use `GET /v1/tactical-boards/{gameId}` directly or `GET /api/tactical-board/v1/t
     "scenery": [{"id": "tree-1", "kind": "tree", "position": {"x": 43, "y": 25}, "scale": 1, "rotation": 0}]
   }
 }
-----
+```
 
 Coordinates are meters from the upper-left corner. Scenery rotation is in degrees. An unplaced actor appears in `game.actors` with no entry in `board.actorPositions`. The initial layout is empty, with the dimensions above and version 0.
 
@@ -59,15 +55,14 @@ A user with `game.access: "manage"` can `PATCH` the same URL with any layout fie
 
 Swagger UI is at `/api-docs` and the OpenAPI JSON is at `/api-spec`. The JWT-protected `/v1/info` serves the package name and version. Public `/v1/health` checks MongoDB and process memory.
 
-== Project layout and checks
+## Project layout and checks
 
 The NestJS project follows the Core API template with TypeScript ESM, SWC and CQRS. `src/modules/boards` contains the domain aggregate, command and query handlers, Mongo and Tactical adapters, and HTTP DTOs. `src/modules/shared` contains the JWT and HTTP infrastructure.
 
-[source,sh]
-----
+```sh
 make check
 pnpm test:cov
 pnpm build
-----
+```
 
 The end-to-end suite runs against a local test JWKS, a simulated Tactical HTTP server and a disposable MongoDB instance. Commits use Conventional Commits. The release workflow follows the other APIs with `make create-release` from `develop`.
