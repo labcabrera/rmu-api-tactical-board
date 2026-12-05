@@ -39,6 +39,11 @@ export class MongoBoardRepository implements BoardRepository, OnModuleInit {
     if (result.matchedCount === 0) throw versionConflict(board);
     board.restoreVersion(version + 1);
   }
+
+  async deleteByGameId(gameId: string): Promise<boolean> {
+    const result = await this.model.deleteOne({ gameId }).exec();
+    return result.deletedCount > 0;
+  }
 }
 
 function versionConflict(board: TacticalBoard): ConflictError {

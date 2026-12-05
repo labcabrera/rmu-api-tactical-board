@@ -12,6 +12,10 @@ export const envSchema = Joi.object({
   RMU_API_TACTICAL_URI: Joi.string()
     .uri({ scheme: ['http', 'https'] })
     .required(),
+  // Events of other APIs (workspace spec 108): this one only consumes.
+  RMU_KAFKA_BROKERS: Joi.string().required(),
+  RMU_KAFKA_CLIENT_ID: Joi.string().default('rmu-api-tactical-board'),
+  RMU_KAFKA_CONSUMER_GROUP_ID: Joi.string().default('rmu-api-tactical-board-consumer'),
   RMU_HTTP_TIMEOUT_MS: Joi.number().integer().min(1).default(10_000),
   RMU_CORS_ORIGINS: Joi.string().allow('').default(''),
   RMU_THROTTLE_LIMIT: Joi.number().integer().min(0).default(300),

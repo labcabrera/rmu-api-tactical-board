@@ -1,4 +1,9 @@
 import { createServer } from 'node:http';
+import type { KafkaContext } from '@nestjs/microservices';
+import {
+  TACTICAL_GAME_DELETED_TOPIC,
+  TacticalGameKafkaConsumer,
+} from '../../src/modules/boards/interfaces/messaging/kafka.tactical-game.consumer.js';
 import type { AddressInfo } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import { getConnectionToken } from '@nestjs/mongoose';
@@ -86,6 +91,7 @@ describe('Tactical boards HTTP API', () => {
       RMU_IAM_JWK_URI: jwks.uri,
       RMU_IAM_ISSUER_URI: ISSUER,
       RMU_IAM_AUDIENCE: AUDIENCE,
+      RMU_KAFKA_BROKERS: 'localhost:9092',
       RMU_THROTTLE_LIMIT: '0',
       RMU_CORS_ORIGINS: '',
     });
@@ -311,6 +317,25 @@ describe('Tactical boards HTTP API', () => {
     expect(moves(removed).map(each => each.actionId)).toEqual(['move-2']);
     // The layout of the manager still needs the current version.
     await patch({ scenery: [], version: 1 }).expect(409);
+  });
+
+  it('deletes the board of a deleted tactical game and no other [spec 108]', async () => {
+    const context = { getTopic: () => TACTICAL_GAME_DELETED_TOPIC } as KafkaContext;
+    const consumer = app.get(TacticalGameKafkaConsumer);
+    const layout = { dimensions: { width: 100, height: 100, grid: 5 }, actorPositions: [], scenery: [], movements: [], version: 1 };
+    await boards().insertMany([
+      { gameId: 'game', ...layout },
+      { gameId: 'other', ...layout },
+    ] as never);
+
+    await consumer.handleGameDeleted({ data: { id: 'game' } }, context);
+    expect(await boards().countDocuments({ gameId: 'game' })).toBe(0);
+    expect(await boards().countDocuments({ gameId: 'other' })).toBe(1);
+
+    // Delivered again, or a game that never had a board.
+    await expect(consumer.handleGameDeleted({ data: { id: 'game' } }, context)).resolves.toBeUndefined();
+    await expect(consumer.handleGameDeleted({ data: {} }, context)).resolves.toBeUndefined();
+    expect(await boards().countDocuments()).toBe(1);
   });
 
   it('serves the shared health, info and OpenAPI endpoints', async () => {
