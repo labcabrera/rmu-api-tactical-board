@@ -1,0 +1,284 @@
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { setTimeout as delay } from 'node:timers/promises';
+import { getConnectionToken } from '@nestjs/mongoose';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import { Test } from '@nestjs/testing';
+import { MongoMemoryServer } from 'mongodb-memory-server';
+import type { Connection } from 'mongoose';
+import request from 'supertest';
+import { configureHttp } from '../../src/bootstrap/http.js';
+import { configureOpenApi } from '../../src/bootstrap/openapi.js';
+import { BOARD_REPOSITORY, type BoardRepository } from '../../src/modules/boards/application/ports/board-repository.port.js';
+import { TacticalBoard } from '../../src/modules/boards/domain/aggregates/tactical-board.js';
+import type { BoardDocument } from '../../src/modules/boards/infrastructure/persistence/models/board.model.js';
+import { AUDIENCE, ISSUER, LocalJwks } from './support/jwks.js';
+
+const actor = {
+  id: 'wolf-1',
+  npcId: 'wolf',
+  name: 'Wolf one',
+  type: 'npc',
+  faction: { id: 'pack', name: 'Wolf pack' },
+  owner: 'other-user',
+};
+const baseGame = {
+  id: 'game',
+  name: 'Bridge',
+  phase: 'phase_1',
+  status: 'in_progress',
+  round: 1,
+  owner: 'another-user',
+  actors: [actor, { ...actor, id: 'wolf-2', name: 'Wolf two' }],
+};
+
+const position = { actorId: 'wolf-1', position: { x: 99.5, y: 5 } };
+const secondPosition = { actorId: 'wolf-2', position: { x: 160, y: 112 } };
+const tree = { id: 'tree-1', kind: 'tree', position: { x: 15, y: 8.5 }, scale: 1.2, rotation: -9 };
+const path = '/v1/tactical-boards/game';
+
+describe('Tactical boards HTTP API', () => {
+  const jwks = new LocalJwks();
+  let mongo: MongoMemoryServer;
+  let app: NestExpressApplication;
+  let tokens: Record<'read' | 'act' | 'manage', string>;
+  let game: typeof baseGame;
+  let reply: { status?: number; body?: unknown; raw?: string; delay?: boolean; bodyDelay?: boolean };
+  let calls: { url?: string; authorization?: string }[];
+
+  const tactical = createServer((req, res) => {
+    calls.push({ url: req.url, authorization: req.headers.authorization });
+    const access = Object.entries(tokens).find(([, authorization]) => authorization === req.headers.authorization)?.[0];
+    const currentReply = reply;
+    const payload = currentReply.raw ?? JSON.stringify(currentReply.body ?? { ...game, access });
+    const send = async () => {
+      if (currentReply.delay) await delay(1_000);
+      if (res.destroyed) return;
+      res.writeHead(currentReply.status ?? (access ? 200 : 401), { 'Content-Type': 'application/json' });
+      if (currentReply.bodyDelay) {
+        res.flushHeaders();
+        await delay(1_000);
+      }
+      res.end(payload);
+    };
+    void send();
+  });
+
+  const agent = () => request(app.getHttpServer());
+  const boards = () => app.get<Connection>(getConnectionToken()).collection<BoardDocument>('boards');
+  const get = (access: keyof typeof tokens = 'manage') => agent().get(path).set('Authorization', tokens[access]);
+  const patch = (body: object, access: keyof typeof tokens = 'manage') =>
+    agent().patch(path).set('Authorization', tokens[access]).send(body);
+
+  beforeAll(async () => {
+    await jwks.start();
+    tokens = {
+      read: `Bearer ${jwks.token({ sub: 'reader' })}`,
+      act: `Bearer ${jwks.token({ sub: 'player' })}`,
+      manage: `Bearer ${jwks.token({ sub: 'manager' })}`,
+    };
+    await new Promise<void>((resolve, reject) => tactical.once('error', reject).listen(0, '127.0.0.1', resolve));
+    mongo = await MongoMemoryServer.create();
+    Object.assign(process.env, {
+      RMU_MONGO_TACTICAL_BOARD_URI: mongo.getUri('rmu-tactical-board-e2e'),
+      RMU_API_TACTICAL_URI: `http://127.0.0.1:${(tactical.address() as AddressInfo).port}/v1/`,
+      RMU_HTTP_TIMEOUT_MS: '400',
+      RMU_IAM_JWK_URI: jwks.uri,
+      RMU_IAM_ISSUER_URI: ISSUER,
+      RMU_IAM_AUDIENCE: AUDIENCE,
+      RMU_THROTTLE_LIMIT: '0',
+      RMU_CORS_ORIGINS: '',
+    });
+    const { AppModule } = await import('../../src/app.module.js');
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    app = moduleRef.createNestApplication<NestExpressApplication>({ logger: false });
+    configureHttp(app);
+    configureOpenApi(app);
+    await app.listen(0, '127.0.0.1');
+  });
+
+  beforeEach(async () => {
+    reply = {};
+    game = structuredClone(baseGame);
+    calls = [];
+    await boards().deleteMany({});
+  });
+
+  afterAll(async () => {
+    await app?.close();
+    await jwks.stop();
+    tactical.closeAllConnections();
+    await new Promise<void>(resolve => tactical.close(() => resolve()));
+    await mongo?.stop();
+  });
+
+  it('loads game metadata and the virtual board without inserting a document', async () => {
+    for (const access of ['read', 'act', 'manage'] as const) {
+      const result = await get(access).expect(200);
+      expect(result.body).toEqual({
+        game: {
+          id: 'game',
+          name: 'Bridge',
+          phase: 'phase_1',
+          status: 'in_progress',
+          round: 1,
+          access,
+          actors: baseGame.actors.map(({ id, name, type, faction }) => ({ id, name, type, faction })),
+        },
+        board: { gameId: 'game', version: 0, dimensions: { width: 160, height: 112, grid: 2 }, actorPositions: [], scenery: [] },
+      });
+    }
+    expect(calls).toEqual(Object.values(tokens).map(authorization => ({ url: '/v1/tactical-games/game', authorization })));
+    expect(await boards().countDocuments()).toBe(0);
+    await patch({ scenery: [], version: 0 }).expect(200);
+    expect(await boards().countDocuments()).toBe(0);
+  });
+
+  it('stores the layout, loads fresh game data and keeps the remaining actor after clearing a token', async () => {
+    const dimensions = { width: 180, height: 120, grid: 3 };
+    const layout = { dimensions, actorPositions: [position, secondPosition], scenery: [tree] };
+    const saved = await patch({ ...layout, version: 0 }).expect(200);
+    expect(saved.body).toEqual({ gameId: 'game', version: 1, ...layout });
+    const doc = await boards().findOne({ gameId: 'game' });
+    expect(doc).toMatchObject({ gameId: 'game', version: 1, ...layout });
+    expect(Object.keys(doc ?? {}).sort()).toEqual(['_id', 'actorPositions', 'dimensions', 'gameId', 'scenery', 'version']);
+
+    game.name = 'Old bridge';
+    const fresh = await get().expect(200);
+    expect(fresh.body).toMatchObject({ game: { name: 'Old bridge' }, board: { ...layout, version: 1 } });
+
+    await patch({ actorPositions: [secondPosition], scenery: [], version: 1 }).expect(200);
+    const cleared = await get().expect(200);
+    expect(cleared.body).toMatchObject({
+      game: { actors: [{ id: 'wolf-1' }, { id: 'wolf-2' }] },
+      board: { actorPositions: [secondPosition], scenery: [], version: 2 },
+    });
+    await patch({ actorPositions: [secondPosition], version: 2 }).expect(200);
+    expect(await boards().findOne({ gameId: 'game' })).toMatchObject({ version: 2 });
+  });
+
+  it('hides old positions on read and removes them from the next successful write', async () => {
+    await patch({ actorPositions: [position, secondPosition] }).expect(200);
+    game.actors.shift();
+    const loaded = await get().expect(200);
+    expect(loaded.body).toMatchObject({ board: { actorPositions: [secondPosition], version: 1 } });
+    expect(await boards().findOne({ gameId: 'game' })).toMatchObject({ actorPositions: [position, secondPosition] });
+
+    await patch({ scenery: [] }).expect(200);
+    expect(await boards().findOne({ gameId: 'game' })).toMatchObject({ actorPositions: [secondPosition], version: 2 });
+  });
+
+  it('rejects invalid updates without changing the existing board', async () => {
+    await patch({ actorPositions: [position] }).expect(200);
+    for (const body of [
+      {},
+      { version: 1 },
+      { dimensions: null },
+      { scenery: [null] },
+      { actorPositions: [{ ...position, position: [] }] },
+      { actorPositions: [{ ...position, position: { x: -1, y: 0 } }] },
+      { actorPositions: [{ ...position, actorId: 'unknown' }] },
+      { actorPositions: [position, position] },
+      { dimensions: { width: 90, height: 112, grid: 2 } },
+      { scenery: [tree, tree] },
+      { scenery: [{ ...tree, scale: -1 }] },
+    ]) {
+      await patch(body).expect(400);
+    }
+    expect(await boards().findOne({ gameId: 'game' })).toMatchObject({ version: 1, actorPositions: [position], scenery: [] });
+  });
+
+  it('rejects a stale client version and two concurrent writes from the same version', async () => {
+    await patch({ scenery: [tree], version: 0 }).expect(200);
+    const stale = await patch({ scenery: [], version: 0 }).expect(409);
+    expect(stale.body).toMatchObject({ statusCode: 409, code: 'version-conflict', path });
+
+    const concurrent = await Promise.all([
+      patch({ actorPositions: [position], version: 1 }),
+      patch({ actorPositions: [secondPosition], version: 1 }),
+    ]);
+    expect(concurrent.map(response => response.status).sort()).toEqual([200, 409]);
+    expect(await boards().findOne({ gameId: 'game' })).toMatchObject({ version: 2 });
+  });
+
+  it('enforces the unique index and the conditional update even when handlers race in MongoDB', async () => {
+    const repository = app.get<BoardRepository>(BOARD_REPOSITORY);
+    const actors = new Set(['wolf-1', 'wolf-2']);
+    const first = TacticalBoard.initial('game');
+    const second = TacticalBoard.initial('game');
+    first.update({ actorPositions: [position] }, actors);
+    second.update({ actorPositions: [secondPosition] }, actors);
+    const create = await Promise.allSettled([repository.create(first), repository.create(second)]);
+    expect(create.filter(result => result.status === 'fulfilled')).toHaveLength(1);
+    const failed = create.find(result => result.status === 'rejected');
+    expect(failed?.reason).toMatchObject({ code: 'version-conflict' });
+    expect(await boards().countDocuments({ gameId: 'game' })).toBe(1);
+
+    const earlier = (await repository.findByGameId('game'))!;
+    const later = (await repository.findByGameId('game'))!;
+    earlier.update({ scenery: [tree] }, actors);
+    later.update({ scenery: [{ ...tree, rotation: 10 }] }, actors);
+    await repository.update(earlier);
+    await expect(repository.update(later)).rejects.toMatchObject({ code: 'version-conflict' });
+    expect(await boards().findOne({ gameId: 'game' })).toMatchObject({ scenery: [tree], version: 2 });
+  });
+
+  it('requires a valid JWT and manage access for updates', async () => {
+    await agent().get(path).expect(401);
+    await agent()
+      .get(path)
+      .set('Authorization', `Bearer ${jwks.token({ sub: 'reader', aud: 'wrong-audience' })}`)
+      .expect(401);
+    expect(calls).toHaveLength(0);
+    for (const access of ['read', 'act'] as const) {
+      await patch({ scenery: [tree] }, access).expect(403);
+      expect(calls.at(-1)?.authorization).toBe(tokens[access]);
+    }
+    expect(await boards().countDocuments()).toBe(0);
+  });
+
+  it('returns Tactical access and dependency errors for reads and writes even when a board exists', async () => {
+    await patch({ scenery: [tree] }).expect(200);
+    const cases = [
+      { status: 401, code: 'unauthorized' },
+      { status: 403, code: 'forbidden' },
+      { status: 404, code: 'not-found' },
+      { status: 503, code: 'bad-gateway', expected: 502 },
+    ];
+    for (const { status, code, expected } of cases) {
+      reply = { status };
+      const loaded = await get().expect(expected ?? status);
+      const updated = await patch({ scenery: [] }).expect(expected ?? status);
+      expect(loaded.body).toMatchObject({ code, path });
+      expect(updated.body).toMatchObject({ code, path });
+    }
+    reply = { body: { ...game, access: 'admin' } };
+    await get().expect(502);
+    reply = { body: { ...game, id: 'another-game', access: 'manage' } };
+    await patch({ scenery: [] }).expect(502);
+    reply = { raw: 'invalid JSON' };
+    await get().expect(502);
+    reply = { delay: true };
+    const timeout = await get().expect(504);
+    expect(timeout.body).toMatchObject({ code: 'upstream-timeout' });
+    reply = { bodyDelay: true };
+    await patch({ scenery: [] }).expect(504);
+    expect(await boards().findOne({ gameId: 'game' })).toMatchObject({ scenery: [tree], version: 1 });
+  });
+
+  it('serves the shared health, info and OpenAPI endpoints', async () => {
+    await agent().get('/v1/health').expect(200);
+    await agent().get('/v1/info').expect(401);
+    const info = await agent().get('/v1/info').set('Authorization', tokens.read).expect(200);
+    expect(info.body).toMatchObject({ name: 'rmu-api-tactical-board' });
+    const spec = await agent().get('/api-spec').expect(200);
+    expect(spec.body).toMatchObject({
+      paths: {
+        '/v1/tactical-boards/{gameId}': {
+          get: { operationId: 'getTacticalBoard' },
+          patch: { operationId: 'updateTacticalBoard' },
+        },
+      },
+    });
+  });
+});
