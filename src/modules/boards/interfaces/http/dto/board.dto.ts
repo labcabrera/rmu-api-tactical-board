@@ -41,6 +41,11 @@ class ActorPositionDto {
   @ValidateNested()
   @Type(() => PointDto)
   position: PointDto;
+
+  @ApiPropertyOptional({ description: 'Where the actor faces: degrees clockwise from the positive x axis (0 right, 90 down)', example: 90 })
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @IsNumber()
+  facing?: number;
 }
 
 class SceneryDto {
@@ -114,6 +119,20 @@ export class SetMovementDto {
   @ValidateNested()
   @Type(() => PointDto)
   destination: PointDto;
+}
+
+export class ActorParamsDto {
+  @Matches(/^(?!\.{1,2}$)(?!\s*$)[^/\\]+$/)
+  gameId: string;
+
+  @Matches(/^(?!\.{1,2}$)(?!\s*$)[^/\\]+$/)
+  actorId: string;
+}
+
+export class SetFacingDto {
+  @ApiProperty({ description: 'Degrees clockwise from the positive x axis (0 right, 90 down)', example: 90 })
+  @IsNumber()
+  facing: number;
 }
 
 export class PlaceMovementDto {

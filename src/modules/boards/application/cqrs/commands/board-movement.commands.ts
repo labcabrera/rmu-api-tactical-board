@@ -25,6 +25,18 @@ export class PlaceBoardMovementCommand extends Command<BoardView> {
   }
 }
 
+/** Turns an actor on the board to face a direction, in degrees clockwise from the positive x axis. */
+export class SetActorFacingCommand extends Command<BoardView> {
+  constructor(
+    readonly gameId: string,
+    readonly token: string,
+    readonly actorId: string,
+    readonly facing: number,
+  ) {
+    super();
+  }
+}
+
 /** Removes a movement from the board; a placed one takes its actor back. */
 export class RemoveBoardMovementCommand extends Command<BoardView> {
   constructor(

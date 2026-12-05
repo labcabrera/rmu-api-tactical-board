@@ -6,6 +6,7 @@ import {
   BoardMovementWriter,
   PlaceBoardMovementHandler,
   RemoveBoardMovementHandler,
+  SetActorFacingHandler,
   SetBoardMovementHandler,
 } from './application/cqrs/handlers/board-movement.handlers.js';
 import { DeleteBoardByGameIdHandler } from './application/cqrs/handlers/delete-board-by-game-id.handler.js';
@@ -29,6 +30,7 @@ import { TacticalGameKafkaConsumer } from './interfaces/messaging/kafka.tactical
     SetBoardMovementHandler,
     PlaceBoardMovementHandler,
     RemoveBoardMovementHandler,
+    SetActorFacingHandler,
     DeleteBoardByGameIdHandler,
     { provide: BOARD_REPOSITORY, useClass: MongoBoardRepository },
     { provide: TACTICAL_GAME, useClass: HttpTacticalGameAdapter },

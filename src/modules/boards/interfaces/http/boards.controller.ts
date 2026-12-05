@@ -9,12 +9,22 @@ import type { AuthenticatedRequest } from '../../../shared/interfaces/http/authe
 import {
   PlaceBoardMovementCommand,
   RemoveBoardMovementCommand,
+  SetActorFacingCommand,
   SetBoardMovementCommand,
 } from '../../application/cqrs/commands/board-movement.commands.js';
 import { UpdateBoardCommand } from '../../application/cqrs/commands/update-board.command.js';
 import { GetBoardQuery } from '../../application/cqrs/queries/get-board.query.js';
 import { BoardGameDto } from './dto/board-game.dto.js';
-import { BoardDto, BoardParamsDto, MovementParamsDto, PlaceMovementDto, SetMovementDto, UpdateBoardDto } from './dto/board.dto.js';
+import {
+  ActorParamsDto,
+  BoardDto,
+  BoardParamsDto,
+  MovementParamsDto,
+  PlaceMovementDto,
+  SetFacingDto,
+  SetMovementDto,
+  UpdateBoardDto,
+} from './dto/board.dto.js';
 
 const bearerToken = ExtractJwt.fromAuthHeaderAsBearerToken();
 
@@ -56,6 +66,23 @@ export class BoardsController {
   @ApiErrors({ ...tacticalErrors, 400: 'Invalid layout', 409: 'Board version conflict' })
   update(@Param() { gameId }: BoardParamsDto, @Body() update: UpdateBoardDto, @Req() request: AuthenticatedRequest): Promise<BoardDto> {
     return this.commands.execute(new UpdateBoardCommand(gameId, readToken(request), update));
+  }
+
+  @Put('actors/:actorId/facing')
+  @ApiOperation({ operationId: 'setActorFacing', summary: 'Turn an actor on the board to face a direction' })
+  @ApiOkResponse({ type: BoardDto })
+  @ApiErrors({
+    ...tacticalErrors,
+    403: 'Access denied to the tactical game or permission to act in it is missing',
+    404: 'Tactical game or board not found',
+    400: 'Invalid facing, or the actor is not on the board',
+  })
+  setFacing(
+    @Param() { gameId, actorId }: ActorParamsDto,
+    @Body() { facing }: SetFacingDto,
+    @Req() request: AuthenticatedRequest,
+  ): Promise<BoardDto> {
+    return this.commands.execute(new SetActorFacingCommand(gameId, readToken(request), actorId, facing));
   }
 
   @Put('movements/:actionId')
