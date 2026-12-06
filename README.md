@@ -1,74 +1,119 @@
-# RMU Tactical Board API
+# RMU Engine Tactical Board API
 
-Stores a tactical game's board dimensions, actor positions and scenery. The API loads the game, its actors and the caller's permissions from `rmu-api-tactical` for `rmu-mfe-tactical-board`.
+[![License](https://img.shields.io/badge/license-GPL3.0-green.svg)](https://www.gnu.org/licenses/gpl-3.0.html)
+[![Rolemaster](https://img.shields.io/badge/rolemaster-rmu-green.svg)](http://ironcrown.co.uk/unified-rolemaster/)
+[![NestJS](https://img.shields.io/badge/NestJS-12-green?logo=nestjs)](https://nestjs.com)
 
-## Run locally
+This project is part of RMU Engine: https://github.com/labcabrera/rmu-platform
 
-Use Node.js 24 and pnpm 10. Run MongoDB, Kafka, Keycloak and Tactical through `rmu-platform`, or point the environment variables at running instances.
+> [!WARNING]
+> **This application is an independent project developed by fans of Rolemaster Unified. It is not affiliated with, endorsed by, or licensed by Iron Crown Enterprises (ICE), the owners of the Rolemaster intellectual property.**
+> **All Rolemaster trademarks, game systems, and materials are the property of Iron Crown Enterprises. This software is provided for personal, non-commercial use only. If you enjoy Rolemaster, please support the official publications and content from ICE.**
 
-```sh
-nvm use
-pnpm install --frozen-lockfile
-cp .env.example .env
-pnpm start:dev
+## Overview
+
+REST API that keeps the board of a tactical game of RMU Engine: its dimensions and grid, where the actors stand and
+face, the scenery, and where the movements of the round go. Everything is measured in feet. The game, its actors and
+the permissions of the caller are read from [rmu-api-tactical](https://github.com/labcabrera/rmu-api-tactical) with
+the token of the caller, and the board of a deleted game is deleted with it. Browsers follow a board live through a
+server-sent stream of notices. Its client is
+[rmu-mfe-tactical-board](https://github.com/labcabrera/rmu-mfe-tactical-board).
+
+![System context](docs/diagrams/c4-context.svg)
+
+## Getting started
+
+### Requirements
+
+- Node.js 24 (`.nvmrc`; `nvm use`).
+- pnpm 10, pinned by the `packageManager` field of `package.json`. `corepack enable` installs that exact version.
+- Docker (20.10+) for the infrastructure and the image.
+
+### Infrastructure
+
+The API connects to MongoDB, Kafka and the Keycloak JWKS at startup, and calls rmu-api-tactical on every request.
+Start the infrastructure from [rmu-platform](https://github.com/labcabrera/rmu-platform) with `make up-infra`, and
+rmu-api-tactical from its own repository or from the platform.
+
+### Running locally
+
+```bash
+cp .env.example .env   # host ports of the rmu-platform infrastructure
+pnpm install
+pnpm start:dev         # watch mode on http://localhost:3013, Swagger UI on /api-docs
 ```
 
-The local API listens on port 3013. `RMU_MONGO_TACTICAL_BOARD_URI` points to the `rmu-tactical-board` database, `RMU_API_TACTICAL_URI` includes the `/v1` prefix and `RMU_IAM_JWK_URI`, `RMU_IAM_ISSUER_URI` and `RMU_IAM_AUDIENCE` configure JWT validation. `RMU_KAFKA_BROKERS`, `RMU_KAFKA_CLIENT_ID` and `RMU_KAFKA_CONSUMER_GROUP_ID` connect the consumer of events; the service does not start without Kafka. See `.env.example` for HTTP settings and `.env.docker.example` for container settings.
+Production build (SWC; `dist/` holds only `.js` and source maps):
 
-For Docker on the platform network, copy `.env.docker.example` to `.env.docker` and run `make docker-run`. The platform starts the service with its `apis` profile. To use a local image through the gateway, run these commands from `rmu-platform`.
-
-```sh
-make build-local p=rmu-api-tactical-board
-COMPOSE_PROFILES=infrastructure,apis,gateway RMU_API_TACTICAL_BOARD_VERSION=local docker compose up -d
-```
-
-## HTTP API
-
-Use `GET /v1/tactical-boards/{gameId}` directly or `GET /api/tactical-board/v1/tactical-boards/{gameId}` through the gateway. Send the user's Keycloak access token as an Authorization bearer token.
-
-```json
-{
-  "game": {
-    "id": "bridge",
-    "name": "Crossing the bridge",
-    "status": "in_progress",
-    "round": 1,
-    "phase": "phase_1",
-    "access": "manage",
-    "actors": [
-      {"id": "wolf-1", "name": "Wolf", "type": "npc", "faction": {"id": "wolves", "name": "Wolves"}}
-    ]
-  },
-  "board": {
-    "gameId": "bridge",
-    "version": 1,
-    "dimensions": {"width": 160, "height": 112, "grid": 2},
-    "actorPositions": [{"actorId": "wolf-1", "position": {"x": 40.5, "y": 21}}],
-    "scenery": [{"id": "tree-1", "kind": "tree", "position": {"x": 43, "y": 25}, "scale": 1, "rotation": 0}]
-  }
-}
-```
-
-Coordinates are meters from the upper-left corner. Scenery rotation is in degrees. An unplaced actor appears in `game.actors` with no entry in `board.actorPositions`. The initial layout is empty, with the dimensions above and version 0.
-
-An entry of `actorPositions` may carry `facing`, where the actor faces: degrees clockwise from the positive x axis (0 right, 90 down). Anyone who acts in the game sets it with `PUT /v1/tactical-boards/:gameId/actors/:actorId/facing` and `{"facing": 90}`, without a version; a placed movement turns its actor the way it went, and a layout update that omits `facing` keeps the stored one.
-
-`GET /v1/tactical-boards/:gameId/events` is a server-sent stream for whoever reads the game (workspace spec 111): `ready`, a `ping` every 25 seconds, and a notice after every write of the board that ends well (`board.layout-updated`, `board.actor-moved`, `board.actor-faced`, `board.movement-set`) with `{gameId, at, by, client, entity, summary: {actorId}}`. It carries no layout: the client loads the board again. `client` echoes the `X-RMU-Client` header of the write. The stream ends when the game is deleted and when its token expires; the streams live in the memory of the process.
-
-A user with `game.access: "manage"` can `PATCH` the same URL with any layout field and the version returned when loading the board. A supplied layout field replaces that entire field. An omitted field retains its value and an empty array clears the corresponding positions or scenery. A stale version returns `409 version-conflict`. The response contains the saved board.
-
-Swagger UI is at `/api-docs` and the OpenAPI JSON is at `/api-spec`. The JWT-protected `/v1/info` serves the package name and version. Public `/v1/health` checks MongoDB and process memory.
-
-## Project layout and checks
-
-The NestJS project follows the Core API template with TypeScript ESM, SWC and CQRS. `src/modules/boards` contains the domain aggregate, command and query handlers, Mongo and Tactical adapters, and HTTP DTOs. `src/modules/shared` contains the JWT and HTTP infrastructure.
-
-```sh
-make check
-pnpm test:cov
+```bash
 pnpm build
+pnpm start:prod
 ```
 
-When a tactical game is deleted, Tactical publishes `internal.rmu-tactical.game.deleted.v1` and this service deletes the board of that game (workspace spec 108). It only consumes; a game without a board and an event delivered twice are not errors. Boards left behind by a lost event are removed with migration `088` of `rmu-platform`.
+## Local development
 
-The end-to-end suite runs against a local test JWKS, a simulated Tactical HTTP server and a disposable MongoDB instance. Commits use Conventional Commits. The release workflow follows the other APIs with `make create-release` from `develop`.
+The API follows the platform and conventions of [rmu-api-core](https://github.com/labcabrera/rmu-api-core): native ESM
+with relative `.js` imports, SWC build, Vitest and the hexagonal and CQRS layout described in its README.
+
+`make help` lists the Makefile targets by section:
+
+| Target | What it does |
+| --- | --- |
+| `make build`, `make lint`, `make format`, `make typecheck` | Compile to `dist/`, ESLint, Prettier, `tsc --noEmit` |
+| `make check` | What CI checks before the build: lint, types, the SWC metadata check, unit and end-to-end tests |
+| `make test-unit`, `make test-integration`, `make test-coverage` | The unit suite, the end-to-end suite, and both with coverage |
+| `make create-image`, `make push-image IMAGE_TAG=<version>` | Build the image locally, or for `linux/amd64` and `linux/arm64` and push it |
+| `make compose-up`, `make compose-logs`, `make compose-ps`, `make compose-down` | Run the image on the `rmu-network` Docker network of rmu-platform (needs `.env.docker`, copied from `.env.docker.example`) |
+| `make contract-export`, `make contract-check`, `make contract-lint` | Regenerate, verify and lint the OpenAPI contract |
+| `make release-create` | semantic-release from a clean `develop` into `master`; `RELEASE_BUMP=patch\|minor\|major` forces the version |
+
+Commit messages follow Conventional Commits, checked by commitlint in a husky hook.
+
+## Configuration
+
+Configuration is read from the environment and, locally, from `.env`. The Joi schema in `src/config/env.schema.ts`
+fails startup on a missing required variable. The main ones:
+
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `PORT` | no (`3013`) | HTTP port |
+| `RMU_MONGO_TACTICAL_BOARD_URI` | yes | MongoDB connection string |
+| `RMU_IAM_JWK_URI`, `RMU_IAM_ISSUER_URI`, `RMU_IAM_AUDIENCE` | yes | Validation of access tokens |
+| `RMU_API_TACTICAL_URI` | yes | Base URL of rmu-api-tactical, with its `/v1` |
+| `RMU_KAFKA_BROKERS` | yes | Kafka connection |
+| `RMU_KAFKA_CLIENT_ID`, `RMU_KAFKA_CONSUMER_GROUP_ID` | no | Kafka client and consumer group |
+
+Every variable, with its default, is in [docs/architecture/configuration.md](docs/architecture/configuration.md).
+
+## Testing
+
+```bash
+pnpm test        # unit tests (test/unit)
+pnpm test:e2e    # the whole application over HTTP on an in-memory MongoDB (test/e2e)
+pnpm test:cov    # both suites with the coverage thresholds of vitest.config.ts, as CI runs them
+```
+
+See [docs/development/testing.md](docs/development/testing.md).
+
+## API and contracts
+
+The contract of the API is
+[docs/apis/provided/rmu-api-tactical-board-v1.yaml](docs/apis/provided/rmu-api-tactical-board-v1.yaml). It is generated
+from the controllers and DTOs: after changing them, run `make contract-export` and commit the result; CI fails when
+the committed file is out of date. A running service also serves it at `/api-spec`, with the Swagger UI at
+`/api-docs`.
+
+Through the gateway of rmu-platform the API is under `/api/tactical-board`: the board of a game is
+`GET /api/tactical-board/v1/tactical-boards/{gameId}`, with the Keycloak access token of the user as a bearer token.
+
+## Documentation
+
+Architecture, configuration, persistence, integrations, messaging, security, observability, testing and deployment:
+[docs/](docs/index.md).
+
+## Contributing
+
+If you want to contribute:
+
+- Open an issue describing the change.
+- Create a branch with a clear name and a PR with description and tests when applicable.

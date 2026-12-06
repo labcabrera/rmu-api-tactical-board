@@ -415,19 +415,30 @@ describe('Tactical boards HTTP API', () => {
     expect(await boards().countDocuments()).toBe(1);
   });
 
-  it('serves the shared health, info and OpenAPI endpoints', async () => {
+  // The health check and the info are operational endpoints: they are served, and left out of the contract.
+  it('serves the health and info endpoints, and the contract without them', async () => {
     await agent().get('/v1/health').expect(200);
     await agent().get('/v1/info').expect(401);
     const info = await agent().get('/v1/info').set('Authorization', tokens.read).expect(200);
     expect(info.body).toMatchObject({ name: 'rmu-api-tactical-board' });
     const spec = await agent().get('/api-spec').expect(200);
-    expect(spec.body).toMatchObject({
+    const document = spec.body as { openapi: string; paths: Record<string, Record<string, { security?: unknown; tags?: string[] }>> };
+    expect(document.openapi).toBe('3.1.0');
+    expect(document.paths['/v1/health']).toBeUndefined();
+    expect(document.paths['/v1/info']).toBeUndefined();
+    expect(document).toMatchObject({
       paths: {
         '/v1/tactical-boards/{gameId}': {
-          get: { operationId: 'getTacticalBoard' },
+          get: { operationId: 'getTacticalBoard', tags: ['Boards'] },
           patch: { operationId: 'updateTacticalBoard' },
+        },
+        '/v1/tactical-boards/{gameId}/events': {
+          get: { responses: { 200: { content: { 'text/event-stream': {} } } } },
         },
       },
     });
+    const operations = Object.values(document.paths).flatMap(methods => Object.values(methods));
+    expect(operations).toHaveLength(7);
+    for (const operation of operations) expect(operation.security).toEqual([{ oauth2: [], 'access-token': [] }]);
   });
 });

@@ -37,22 +37,22 @@ const bearerToken = ExtractJwt.fromAuthHeaderAsBearerToken();
 /** Header a browser tab identifies itself with, to ignore the notices of its own writes. */
 const CLIENT_HEADER = 'x-rmu-client';
 
+const GAME_ID = { name: 'gameId', type: String, description: 'Identifier of the tactical game of the board' };
+const ACTION_ID = { name: 'actionId', type: String, description: 'Identifier of the movement action in the Tactical API' };
+
 const tacticalErrors = {
-  403: 'Access denied to the tactical game or permission to manage it is missing',
+  400: 'Invalid game identifier',
+  403: 'The caller does not read the tactical game',
   404: 'Tactical game not found',
-  502: 'Tactical failed to return valid game data',
-  504: 'Tactical did not answer in time',
+  502: 'The Tactical API failed or returned invalid game data',
+  504: 'The Tactical API did not answer in time',
 };
 
 const movementErrors = {
   ...tacticalErrors,
-  403: 'Access denied to the tactical game or permission to act in it is missing',
-  404: 'Tactical game, board or movement not found',
-  409: 'The movement is already placed',
+  403: 'The caller does not read the tactical game, or only reads it',
 };
 
-@ApiTags('Tactical boards')
-@ApiParam({ name: 'gameId', type: String })
 @UseGuards(JwtAuthGuard)
 @Controller('v1/tactical-boards/:gameId')
 export class BoardsController {
@@ -70,7 +70,18 @@ export class BoardsController {
   @Sse('events')
   @SkipThrottle()
   @UseGuards(BoardStreamGuard)
-  @ApiOperation({ operationId: 'streamBoardEvents', summary: 'Server-sent notices of every change of the board' })
+  @ApiTags('Boards')
+  @ApiOperation({
+    operationId: 'streamBoardEvents',
+    summary: 'Stream the notices of a board',
+    description:
+      'A server-sent stream that tells a client the board of the game changed, so it loads it again. The events are `ready`, `ping` (heartbeat) and one per change: `board.layout-updated`, `board.actor-moved`, `board.actor-faced` and `board.movement-set`. Their data is `{gameId, at, by, client, entity, summary}` and carries no layout. The stream ends when the game is deleted and when the token it was opened with expires.',
+  })
+  @ApiParam(GAME_ID)
+  @ApiOkResponse({
+    description: 'The stream of notices',
+    content: { 'text/event-stream': { schema: { type: 'string', description: 'Server-sent events' } } },
+  })
   @ApiErrors(tacticalErrors)
   events(@Param() { gameId }: BoardParamsDto, @Req() request: AuthenticatedRequest): Observable<GameStreamMessage> {
     return this.notifier.stream(gameId).pipe(takeUntil(timer(tokenLifetimeMs(request.headers.authorization))));
@@ -99,17 +110,36 @@ export class BoardsController {
   }
 
   @Get()
-  @ApiOperation({ operationId: 'getTacticalBoard', summary: 'Load a tactical game and its board' })
-  @ApiOkResponse({ type: BoardGameDto })
-  @ApiErrors({ ...tacticalErrors, 400: 'Invalid game identifier' })
+  @ApiTags('Boards')
+  @ApiOperation({
+    operationId: 'getTacticalBoard',
+    summary: 'Get a tactical game and its board',
+    description:
+      'Returns the game as the Tactical API gives it to the caller, with its actors and what the caller may do in it, and its board. A game without a stored board answers with an empty one, with version 0. Positions of actors that left the game are left out.',
+  })
+  @ApiParam(GAME_ID)
+  @ApiOkResponse({ type: BoardGameDto, description: 'The game and its board' })
+  @ApiErrors(tacticalErrors)
   get(@Param() { gameId }: BoardParamsDto, @Req() request: AuthenticatedRequest): Promise<BoardGameDto> {
     return this.queries.execute(new GetBoardQuery(gameId, readToken(request)));
   }
 
   @Patch()
-  @ApiOperation({ operationId: 'updateTacticalBoard', summary: 'Update the layout of a tactical board' })
-  @ApiOkResponse({ type: BoardDto })
-  @ApiErrors({ ...tacticalErrors, 400: 'Invalid layout', 409: 'Board version conflict' })
+  @ApiTags('Boards')
+  @ApiOperation({
+    operationId: 'updateTacticalBoard',
+    summary: 'Update the layout of a board',
+    description:
+      'Changes the dimensions, the positions of the actors or the scenery of the board, for whoever manages the game. At least one of them is required; each one sent replaces the stored one whole. The first change stores the board.',
+  })
+  @ApiParam(GAME_ID)
+  @ApiOkResponse({ type: BoardDto, description: 'The board, as it was saved' })
+  @ApiErrors({
+    ...tacticalErrors,
+    400: 'Invalid layout: no field, a position outside the board, an actor that is not in the game, or a repeated actor or scenery id',
+    403: 'The caller does not read the tactical game, or does not manage it',
+    409: 'The board changed since the version sent, or at the same time',
+  })
   update(@Param() { gameId }: BoardParamsDto, @Body() update: UpdateBoardDto, @Req() request: AuthenticatedRequest): Promise<BoardDto> {
     return this.announce(
       request,
@@ -120,13 +150,20 @@ export class BoardsController {
   }
 
   @Put('actors/:actorId/facing')
-  @ApiOperation({ operationId: 'setActorFacing', summary: 'Turn an actor on the board to face a direction' })
-  @ApiOkResponse({ type: BoardDto })
+  @ApiTags('Movements')
+  @ApiOperation({
+    operationId: 'setActorFacing',
+    summary: 'Turn an actor on the board',
+    description: 'Sets where an actor that is on the board faces, for whoever acts in the game. It takes no version of the board.',
+  })
+  @ApiParam(GAME_ID)
+  @ApiParam({ name: 'actorId', type: String, description: 'Identifier of the actor in its tactical game' })
+  @ApiOkResponse({ type: BoardDto, description: 'The board, with the actor turned' })
   @ApiErrors({
-    ...tacticalErrors,
-    403: 'Access denied to the tactical game or permission to act in it is missing',
-    404: 'Tactical game or board not found',
-    400: 'Invalid facing, or the actor is not on the board',
+    ...movementErrors,
+    400: 'Invalid facing, or the actor is not in the game or not on the board',
+    404: 'Tactical game not found, or it has no stored board',
+    409: 'The board kept changing at the same time',
   })
   setFacing(
     @Param() { gameId, actorId }: ActorParamsDto,
@@ -138,9 +175,22 @@ export class BoardsController {
   }
 
   @Put('movements/:actionId')
-  @ApiOperation({ operationId: 'setBoardMovement', summary: 'Set the destination of a movement action' })
-  @ApiOkResponse({ type: BoardDto })
-  @ApiErrors({ ...movementErrors, 400: 'Invalid destination, or the actor is not on the board' })
+  @ApiTags('Movements')
+  @ApiOperation({
+    operationId: 'setBoardMovement',
+    summary: 'Set the destination of a movement',
+    description:
+      'Sets or changes where a movement action goes on the board, for whoever acts in the game. The movement starts at the current position of its actor, and the movements of earlier rounds are dropped. A movement that is already placed cannot change.',
+  })
+  @ApiParam(GAME_ID)
+  @ApiParam(ACTION_ID)
+  @ApiOkResponse({ type: BoardDto, description: 'The board, with the movement' })
+  @ApiErrors({
+    ...movementErrors,
+    400: 'Invalid destination, the actor is not in the game or not on the board, or the movement belongs to another actor',
+    404: 'Tactical game not found, or it has no stored board',
+    409: 'The movement is already placed, or the board kept changing at the same time',
+  })
   setMovement(
     @Param() { gameId, actionId }: MovementParamsDto,
     @Body() { actorId, round, destination }: SetMovementDto,
@@ -151,9 +201,22 @@ export class BoardsController {
   }
 
   @Patch('movements/:actionId/place')
-  @ApiOperation({ operationId: 'placeBoardMovement', summary: 'End a resolved movement at a point and move its actor there' })
-  @ApiOkResponse({ type: BoardDto })
-  @ApiErrors({ ...movementErrors, 400: 'Invalid position' })
+  @ApiTags('Movements')
+  @ApiOperation({
+    operationId: 'placeBoardMovement',
+    summary: 'Place a resolved movement',
+    description:
+      'Ends a movement at a point of the board and moves its actor there, for whoever acts in the game. The actor is left facing the way it went. A movement is placed only once.',
+  })
+  @ApiParam(GAME_ID)
+  @ApiParam(ACTION_ID)
+  @ApiOkResponse({ type: BoardDto, description: 'The board, with the movement placed and its actor moved' })
+  @ApiErrors({
+    ...movementErrors,
+    400: 'Invalid position, or one outside the board',
+    404: 'Tactical game, board or movement not found',
+    409: 'The movement is already placed, or the board kept changing at the same time',
+  })
   async placeMovement(
     @Param() { gameId, actionId }: MovementParamsDto,
     @Body() { to }: PlaceMovementDto,
@@ -165,9 +228,21 @@ export class BoardsController {
   }
 
   @Delete('movements/:actionId')
-  @ApiOperation({ operationId: 'removeBoardMovement', summary: 'Remove a movement; a placed one takes its actor back' })
-  @ApiOkResponse({ type: BoardDto })
-  @ApiErrors(movementErrors)
+  @ApiTags('Movements')
+  @ApiOperation({
+    operationId: 'removeBoardMovement',
+    summary: 'Remove a movement',
+    description:
+      'Removes a movement from the board, for whoever acts in the game. A placed one takes its actor back to where the movement started.',
+  })
+  @ApiParam(GAME_ID)
+  @ApiParam(ACTION_ID)
+  @ApiOkResponse({ type: BoardDto, description: 'The board, without the movement' })
+  @ApiErrors({
+    ...movementErrors,
+    404: 'Tactical game, board or movement not found',
+    409: 'The board kept changing at the same time',
+  })
   removeMovement(@Param() { gameId, actionId }: MovementParamsDto, @Req() request: AuthenticatedRequest): Promise<BoardDto> {
     // The movement is gone from the answer: the notice does not say whose it was.
     return this.announce(
