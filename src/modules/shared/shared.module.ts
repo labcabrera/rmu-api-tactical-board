@@ -9,6 +9,9 @@ import { AuthModule } from './infrastructure/security/auth.module.js';
 import { HealthController } from './interfaces/http/health.controller.js';
 import { InfoController } from './interfaces/http/info.controller.js';
 
+import { GAME_NOTIFIER } from './application/ports/game-notifier.port.js';
+import { InMemoryGameNotifier } from './infrastructure/live/in-memory-game-notifier.js';
+
 @Module({
   imports: [
     TerminusModule,
@@ -22,7 +25,13 @@ import { InfoController } from './interfaces/http/info.controller.js';
     }),
   ],
   controllers: [HealthController, InfoController],
-  providers: [{ provide: APP_GUARD, useClass: HttpThrottlerGuard }, HttpClient],
-  exports: [HttpClient],
+  providers: [
+    { provide: APP_GUARD, useClass: HttpThrottlerGuard },
+    HttpClient,
+    // Workspace spec 111: the live streams of the boards.
+    InMemoryGameNotifier,
+    { provide: GAME_NOTIFIER, useExisting: InMemoryGameNotifier },
+  ],
+  exports: [HttpClient, GAME_NOTIFIER],
 })
 export class SharedModule {}

@@ -53,6 +53,8 @@ Coordinates are meters from the upper-left corner. Scenery rotation is in degree
 
 An entry of `actorPositions` may carry `facing`, where the actor faces: degrees clockwise from the positive x axis (0 right, 90 down). Anyone who acts in the game sets it with `PUT /v1/tactical-boards/:gameId/actors/:actorId/facing` and `{"facing": 90}`, without a version; a placed movement turns its actor the way it went, and a layout update that omits `facing` keeps the stored one.
 
+`GET /v1/tactical-boards/:gameId/events` is a server-sent stream for whoever reads the game (workspace spec 111): `ready`, a `ping` every 25 seconds, and a notice after every write of the board that ends well (`board.layout-updated`, `board.actor-moved`, `board.actor-faced`, `board.movement-set`) with `{gameId, at, by, client, entity, summary: {actorId}}`. It carries no layout: the client loads the board again. `client` echoes the `X-RMU-Client` header of the write. The stream ends when the game is deleted and when its token expires; the streams live in the memory of the process.
+
 A user with `game.access: "manage"` can `PATCH` the same URL with any layout field and the version returned when loading the board. A supplied layout field replaces that entire field. An omitted field retains its value and an empty array clears the corresponding positions or scenery. A stale version returns `409 version-conflict`. The response contains the saved board.
 
 Swagger UI is at `/api-docs` and the OpenAPI JSON is at `/api-spec`. The JWT-protected `/v1/info` serves the package name and version. Public `/v1/health` checks MongoDB and process memory.
