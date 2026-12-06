@@ -1,0 +1,23 @@
+@startuml c4-context
+!include <C4/C4_Context>
+
+title rmu-api-tactical-board - System context
+
+Person(player, "Player or game master", "Uses the RMU Engine web application.")
+System(board, "rmu-api-tactical-board", "Board of a tactical game: dimensions, positions and facing of the actors, scenery and movements.")
+System_Ext(frontends, "RMU Engine frontends", "Shell and the tactical board micro frontend.")
+System_Ext(tactical_api, "rmu-api-tactical", "Tactical games, their actors and who may do what in them.")
+System_Ext(keycloak, "Keycloak", "Identity provider of the rmu realm.")
+System_Ext(kafka, "Kafka", "Event broker.")
+System_Ext(mongodb, "MongoDB", "Document database.")
+
+Rel(player, frontends, "Plays with")
+Rel(frontends, board, "Read and change the board of a game, and listen to its notices", "REST/HTTPS, SSE")
+Rel(board, tactical_api, "Reads a game and what the caller may do in it", "REST/HTTP")
+Rel(board, keycloak, "Reads the signing keys", "HTTP")
+Rel(tactical_api, kafka, "Publishes its deleted games", "Kafka")
+Rel(kafka, board, "Delivers the deleted games", "Kafka")
+Rel(board, mongodb, "Stores the boards", "MongoDB wire protocol")
+
+SHOW_LEGEND()
+@enduml
