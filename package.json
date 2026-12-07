@@ -1,6 +1,6 @@
 {
   "name": "rmu-api-tactical-board",
-  "version": "0.1.0-SNAPSHOT",
+  "version": "0.1.0",
   "description": "Tactical Board API for RMU",
   "author": {
     "name": "Luis Cabrera",
