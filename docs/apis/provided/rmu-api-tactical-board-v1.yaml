@@ -1,0 +1,935 @@
+openapi: 3.1.0
+paths:
+  /v1/tactical-boards/{gameId}/events:
+    get:
+      description: "A server-sent stream that tells a client the board of the game changed, so it loads it again. The events are `ready`, `ping` (heartbeat) and one per change: `board.layout-updated`, `board.actor-moved`, `board.actor-faced` and `board.movement-set`. Their data is `{gameId, at, by, client, entity, summary}` and carries no layout. The stream ends when the game is deleted and when the token it was opened with expires."
+      operationId: streamBoardEvents
+      parameters:
+        - name: gameId
+          required: true
+          in: path
+          description: Identifier of the tactical game of the board
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The stream of notices
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                description: Server-sent events
+        "400":
+          description: Invalid game identifier
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDto"
+        "401":
+          description: Invalid or missing authentication token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDto"
+        "403":
+          description: The caller does not read the tactical game
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDto"
+        "404":
+          description: Tactical game not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDto"
+        "502":
+          description: The Tactical API failed or returned invalid game data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDto"
+        "504":
+          description: The Tactical API did not answer in time
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDto"
+      summary: Stream the notices of a board
+      tags:
+        - Boards
+      security:
+        - oauth2: []
+          access-token: []
+  /v1/tactical-boards/{gameId}:
+    get:
+      description: Returns the game as the Tactical API gives it to the caller, with its actors and what the caller may do in it, and its board. A game without a stored board answers with an empty one, with version 0. Positions of actors that left the game are left out.
+      operationId: getTacticalBoard
+      parameters:
+        - name: gameId
+          required: true
+          in: path
+          description: Identifier of the tactical game of the board
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The game and its board
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BoardGameDto"
+        "400":
+          description: Invalid game identifier
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDto"
+        "401":
+          description: Invalid or missing authentication token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDto"
+        "403":
+          description: The caller does not read the tactical game
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDto"
+        "404":
+          description: Tactical game not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDto"
+        "502":
+          description: The Tactical API failed or returned invalid game data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDto"
+        "504":
+          description: The Tactical API did not answer in time
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDto"
+      summary: Get a tactical game and its board
+      tags:
+        - Boards
+      security:
+        - oauth2: []
+          access-token: []
+    patch:
+      description: Changes the dimensions, the positions of the actors or the scenery of the board, for whoever manages the game. At least one of them is required; each one sent replaces the stored one whole. The first change stores the board.
+      operationId: updateTacticalBoard
+      parameters:
+        - name: gameId
+          required: true
+          in: path
+          description: Identifier of the tactical game of the board
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateBoardDto"
+      responses:
+        "200":
+          description: The board, as it was saved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BoardDto"
+        "400":
+          description: "Invalid layout: no field, a position outside the board, an actor that is not in the game, or a repeated actor or scenery id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDto"
+        "401":
+          description: Invalid or missing authentication token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDto"
+        "403":
+          description: The caller does not read the tactical game, or does not manage it
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDto"
+        "404":
+          description: Tactical game not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDto"
+        "409":
+          description: The board changed since the version sent, or at the same time
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDto"
+        "502":
+          description: The Tactical API failed or returned invalid game data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDto"
+        "504":
+          description: The Tactical API did not answer in time
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDto"
+      summary: Update the layout of a board
+      tags:
+        - Boards
+      security:
+        - oauth2: []
+          access-token: []
+  /v1/tactical-boards/{gameId}/actors/{actorId}/facing:
+    put:
+      description: Sets where an actor that is on the board faces, for whoever acts in the game. It takes no version of the board.
+      operationId: setActorFacing
+      parameters:
+        - name: actorId
+          required: true
+          in: path
+          description: Identifier of the actor in its tactical game
+          schema:
+            type: string
+        - name: gameId
+          required: true
+          in: path
+          description: Identifier of the tactical game of the board
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetFacingDto"
+      responses:
+        "200":
+          description: The board, with the actor turned
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BoardDto"
+        "400":
+          description: Invalid facing, or the actor is not in the game or not on the board
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDto"
+        "401":
+          description: Invalid or missing authentication token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDto"
+        "403":
+          description: The caller does not read the tactical game, or only reads it
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDto"
+        "404":
+          description: Tactical game not found, or it has no stored board
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDto"
+        "409":
+          description: The board kept changing at the same time
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDto"
+        "502":
+          description: The Tactical API failed or returned invalid game data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDto"
+        "504":
+          description: The Tactical API did not answer in time
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDto"
+      summary: Turn an actor on the board
+      tags:
+        - Movements
+      security:
+        - oauth2: []
+          access-token: []
+  /v1/tactical-boards/{gameId}/movements/{actionId}:
+    put:
+      description: Sets or changes where a movement action goes on the board, for whoever acts in the game. The movement starts at the current position of its actor, and the movements of earlier rounds are dropped. A movement that is already placed cannot change.
+      operationId: setBoardMovement
+      parameters:
+        - name: actionId
+          required: true
+          in: path
+          description: Identifier of the movement action in the Tactical API
+          schema:
+            type: string
+        - name: gameId
+          required: true
+          in: path
+          description: Identifier of the tactical game of the board
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetMovementDto"
+      responses:
+        "200":
+          description: The board, with the movement
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BoardDto"
+        "400":
+          description: Invalid destination, the actor is not in the game or not on the board, or the movement belongs to another actor
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDto"
+        "401":
+          description: Invalid or missing authentication token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDto"
+        "403":
+          description: The caller does not read the tactical game, or only reads it
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDto"
+        "404":
+          description: Tactical game not found, or it has no stored board
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDto"
+        "409":
+          description: The movement is already placed, or the board kept changing at the same time
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDto"
+        "502":
+          description: The Tactical API failed or returned invalid game data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDto"
+        "504":
+          description: The Tactical API did not answer in time
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDto"
+      summary: Set the destination of a movement
+      tags:
+        - Movements
+      security:
+        - oauth2: []
+          access-token: []
+    delete:
+      description: Removes a movement from the board, for whoever acts in the game. A placed one takes its actor back to where the movement started.
+      operationId: removeBoardMovement
+      parameters:
+        - name: actionId
+          required: true
+          in: path
+          description: Identifier of the movement action in the Tactical API
+          schema:
+            type: string
+        - name: gameId
+          required: true
+          in: path
+          description: Identifier of the tactical game of the board
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The board, without the movement
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BoardDto"
+        "400":
+          description: Invalid game identifier
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDto"
+        "401":
+          description: Invalid or missing authentication token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDto"
+        "403":
+          description: The caller does not read the tactical game, or only reads it
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDto"
+        "404":
+          description: Tactical game, board or movement not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDto"
+        "409":
+          description: The board kept changing at the same time
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDto"
+        "502":
+          description: The Tactical API failed or returned invalid game data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDto"
+        "504":
+          description: The Tactical API did not answer in time
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDto"
+      summary: Remove a movement
+      tags:
+        - Movements
+      security:
+        - oauth2: []
+          access-token: []
+  /v1/tactical-boards/{gameId}/movements/{actionId}/place:
+    patch:
+      description: Ends a movement at a point of the board and moves its actor there, for whoever acts in the game. The actor is left facing the way it went. A movement is placed only once.
+      operationId: placeBoardMovement
+      parameters:
+        - name: actionId
+          required: true
+          in: path
+          description: Identifier of the movement action in the Tactical API
+          schema:
+            type: string
+        - name: gameId
+          required: true
+          in: path
+          description: Identifier of the tactical game of the board
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlaceMovementDto"
+      responses:
+        "200":
+          description: The board, with the movement placed and its actor moved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BoardDto"
+        "400":
+          description: Invalid position, or one outside the board
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDto"
+        "401":
+          description: Invalid or missing authentication token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDto"
+        "403":
+          description: The caller does not read the tactical game, or only reads it
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDto"
+        "404":
+          description: Tactical game, board or movement not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDto"
+        "409":
+          description: The movement is already placed, or the board kept changing at the same time
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDto"
+        "502":
+          description: The Tactical API failed or returned invalid game data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDto"
+        "504":
+          description: The Tactical API did not answer in time
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDto"
+      summary: Place a resolved movement
+      tags:
+        - Movements
+      security:
+        - oauth2: []
+          access-token: []
+info:
+  title: RMU Tactical Board API
+  description: |-
+    The Tactical Board API keeps the board of a tactical game of RMU Engine: the optional map a combat is played on. RMU
+    Engine is an online assistant for the Rolemaster Unified role-playing game: a fan project, not affiliated with Iron
+    Crown Enterprises.
+
+    ## What it offers
+
+    - **Boards**: the layout of the board of a game: its dimensions and grid, where each actor stands and faces, and the
+      scenery. A game that has no stored board yet answers with an empty one.
+    - **Movements**: where the movement actions of a round go on the board, and where they ended once resolved.
+    - **Live updates**: a stream of notices that tells the clients of a board that it changed.
+
+    The game, its actors and its actions belong to the Tactical API. This API reads the game from it and stores only the
+    board. Positions, dimensions and the grid are in feet, measured from the upper left corner of the board.
+
+    ## Access
+
+    Every operation needs an access token of the RMU realm of Keycloak. The board follows its game: this API asks the
+    Tactical API for the game with the token of the caller, and the answer tells what the caller may do. Whoever reads
+    the game (`read`) reads its board and its stream, whoever acts in it (`act`) also turns actors and sets movements,
+    and whoever manages it (`manage`) also changes the layout.
+
+    ## Conventions
+
+    - **Errors**: `{ statusCode, error, code, message, timestamp, path }`. `code` is stable and meant for clients.
+    - **Concurrent changes**: a board carries a `version`. A change of the layout may send the one it read, and gets 409
+      `version-conflict` when the board has changed since. Facing and movements take no version.
+    - **Tactical API**: when it fails the answer is 502, and 504 when it does not answer in time.
+    - **Request limit**: requests are limited per client address, and answer 429 with `Retry-After` beyond the limit.
+    - **Who wrote**: a client may send `X-RMU-Client`, an identifier of its own, which the notices of the stream carry
+      back so it can ignore the changes it made itself.
+  version: 1.0.0
+  contact:
+    name: RMU Engine (Luis Cabrera)
+    url: https://github.com/labcabrera/rmu-api-tactical-board/issues
+  license:
+    name: GPL-3.0
+    url: https://www.gnu.org/licenses/gpl-3.0.html
+  x-api-id: rmu-api-tactical-board-v1
+  x-audience: internal
+  x-owner-team: rmu-engine
+  x-lifecycle: beta
+tags:
+  - name: Boards
+    description: "The board of a tactical game: its dimensions, the positions of its actors, its scenery and the stream of its changes."
+  - name: Movements
+    description: Where the actors on a board face, and where their movement actions go and end.
+servers:
+  - url: http://localhost/api/tactical-board
+    description: Local gateway of rmu-platform
+  - url: http://localhost:3013
+    description: Service started on the host
+components:
+  securitySchemes:
+    oauth2:
+      type: oauth2
+      flows:
+        authorizationCode:
+          authorizationUrl: http://localhost/sso/realms/rmu/protocol/openid-connect/auth
+          tokenUrl: http://localhost/sso/realms/rmu/protocol/openid-connect/token
+          scopes:
+            read: Read
+            write: Write
+    access-token:
+      scheme: bearer
+      bearerFormat: JWT
+      type: http
+  schemas:
+    ErrorDto:
+      type: object
+      properties:
+        statusCode:
+          type: number
+          description: HTTP status code
+          example: 404
+        error:
+          type: string
+          description: Error class
+          example: NotFoundError
+        code:
+          type: string
+          description: "Stable error code for clients: not-found, forbidden, unauthorized, validation, bad-request, version-conflict, actor-not-placed, movement-placed, bad-gateway, upstream-timeout..."
+          example: not-found
+        message:
+          description: Error message; a list of messages for request validation errors
+          oneOf:
+            - type: string
+            - type: array
+              items:
+                type: string
+          example: Tactical game 3f6c1a52-8d0e-4b8f-9a51-2f7d3c9e1b40 not found
+        timestamp:
+          type: string
+          description: Timestamp
+          example: 2023-01-01T00:00:00Z
+        path:
+          type: string
+          description: Request path, without the query string
+          example: /v1/tactical-boards/3f6c1a52-8d0e-4b8f-9a51-2f7d3c9e1b40
+      description: An error of the API.
+      required:
+        - statusCode
+        - error
+        - code
+        - message
+        - timestamp
+        - path
+    FactionDto:
+      type: object
+      properties:
+        id:
+          type: string
+          description: Identifier of the faction
+          example: 9a4e2c1b-7d6f-4e3a-b2c1-5f8e7d6c4b3a
+        name:
+          type: string
+          description: Name of the faction
+          example: Wolf pack
+      description: The faction an actor fights for.
+      required:
+        - id
+        - name
+    TacticalActorDto:
+      type: object
+      properties:
+        id:
+          type: string
+          description: Identifier of the actor in its game
+          example: b7f0a6de-33a1-4f0c-8a55-6f1f0d5c2e91
+        name:
+          type: string
+          description: Name of the actor
+          example: Wolf
+        type:
+          type: string
+          enum:
+            - character
+            - npc
+          description: Whether the actor is a character or an NPC
+        faction:
+          description: Faction of the actor
+          allOf:
+            - $ref: "#/components/schemas/FactionDto"
+      description: An actor of the tactical game, as the Tactical API gives it.
+      required:
+        - id
+        - name
+        - type
+        - faction
+    TacticalGameDto:
+      type: object
+      properties:
+        id:
+          type: string
+          description: Identifier of the game
+          example: 3f6c1a52-8d0e-4b8f-9a51-2f7d3c9e1b40
+        name:
+          type: string
+          description: Name of the game
+          example: Crossing the bridge
+        status:
+          type: string
+          description: Status of the game, as the Tactical API gives it
+          example: in_progress
+        round:
+          type: number
+          description: Round in progress
+          example: 1
+        phase:
+          type: string
+          description: Phase in progress, as the Tactical API gives it
+          example: phase_1
+        access:
+          type: string
+          enum:
+            - read
+            - act
+            - manage
+          description: "What the caller may do: `read` only reads the board, `act` also turns actors and sets movements, `manage` also changes the layout"
+        actors:
+          description: The actors that take part in the game
+          type: array
+          items:
+            $ref: "#/components/schemas/TacticalActorDto"
+      description: What a board needs of its tactical game, read from the Tactical API with the token of the caller.
+      required:
+        - id
+        - name
+        - status
+        - round
+        - phase
+        - access
+        - actors
+    DimensionsDto:
+      type: object
+      properties:
+        width:
+          type: number
+          description: Width in feet
+          example: 500
+        height:
+          type: number
+          description: Height in feet
+          example: 350
+        grid:
+          type: number
+          description: Side of a grid square in feet
+          example: 5
+      description: Size of a board and of the squares of its grid, in feet. The grid must fit both sides.
+      required:
+        - width
+        - height
+        - grid
+    PointDto:
+      type: object
+      properties:
+        x:
+          type: number
+          description: Horizontal position in feet, from the left edge
+          example: 40.5
+        y:
+          type: number
+          description: Vertical position in feet, from the upper edge
+          example: 21
+      description: A point of the board, in feet from its upper left corner.
+      required:
+        - x
+        - y
+    ActorPositionDto:
+      type: object
+      properties:
+        actorId:
+          type: string
+          description: Identifier of the actor in its tactical game
+          example: b7f0a6de-33a1-4f0c-8a55-6f1f0d5c2e91
+        position:
+          description: Position of the actor, inside the board
+          allOf:
+            - $ref: "#/components/schemas/PointDto"
+        facing:
+          type: number
+          description: "Where the actor faces: degrees clockwise from the positive x axis (0 right, 90 down), stored from 0 up to 360 with one decimal. Absent until it is known; a layout that omits it keeps the stored one"
+          example: 90
+      description: Where an actor of the game stands on the board and, when it is known, where it faces.
+      required:
+        - actorId
+        - position
+    SceneryDto:
+      type: object
+      properties:
+        id:
+          type: string
+          description: Identifier of the piece, unique in its board and chosen by the client
+          example: tree-1
+        kind:
+          type: string
+          description: Key in the client scenery catalog
+          example: tree
+        position:
+          description: Position of the piece, inside the board
+          allOf:
+            - $ref: "#/components/schemas/PointDto"
+        scale:
+          type: number
+          description: Scale the piece is drawn with, above zero
+          example: 1
+        rotation:
+          type: number
+          description: Rotation in degrees
+          example: 0
+      description: A piece of scenery drawn on the board.
+      required:
+        - id
+        - kind
+        - position
+        - scale
+        - rotation
+    BoardMovementDto:
+      type: object
+      properties:
+        actionId:
+          type: string
+          description: Identifier of the movement action in the Tactical API
+          example: c1d2e3f4-5a6b-4c7d-8e9f-0a1b2c3d4e5f
+        actorId:
+          type: string
+          description: Identifier of the actor that moves
+          example: b7f0a6de-33a1-4f0c-8a55-6f1f0d5c2e91
+        round:
+          type: number
+          description: Round of the action
+          example: 1
+        from:
+          description: Position of the actor when the destination was set
+          allOf:
+            - $ref: "#/components/schemas/PointDto"
+        destination:
+          description: Where the actor means to go
+          allOf:
+            - $ref: "#/components/schemas/PointDto"
+        to:
+          description: Where the resolved movement ended; null until it is placed
+          anyOf:
+            - $ref: "#/components/schemas/PointDto"
+            - type: "null"
+      description: Where a movement action of the game goes on the board and, once it is placed, where it ended.
+      required:
+        - actionId
+        - actorId
+        - round
+        - from
+        - destination
+        - to
+    BoardDto:
+      type: object
+      properties:
+        gameId:
+          type: string
+          description: Identifier of the tactical game of the board
+          example: 3f6c1a52-8d0e-4b8f-9a51-2f7d3c9e1b40
+        version:
+          type: number
+          minimum: 0
+          description: Version of the stored board, one more with each change; 0 while nothing is stored
+          example: 3
+        dimensions:
+          description: Size of the board and of its grid
+          allOf:
+            - $ref: "#/components/schemas/DimensionsDto"
+        actorPositions:
+          description: The actors on the board. An actor of the game without an entry is not placed
+          type: array
+          items:
+            $ref: "#/components/schemas/ActorPositionDto"
+        scenery:
+          description: The scenery of the board
+          type: array
+          items:
+            $ref: "#/components/schemas/SceneryDto"
+        movements:
+          description: Movement actions with a destination on the board
+          type: array
+          items:
+            $ref: "#/components/schemas/BoardMovementDto"
+      description: The board of a tactical game, with only the actors that are still in the game.
+      required:
+        - gameId
+        - version
+        - dimensions
+        - actorPositions
+        - scenery
+        - movements
+    BoardGameDto:
+      type: object
+      properties:
+        game:
+          description: The game, with what the caller may do in it
+          allOf:
+            - $ref: "#/components/schemas/TacticalGameDto"
+        board:
+          description: The board of the game; an empty one of 500 by 350 feet with version 0 when none is stored
+          allOf:
+            - $ref: "#/components/schemas/BoardDto"
+      description: A tactical game and its board.
+      required:
+        - game
+        - board
+    UpdateBoardDto:
+      type: object
+      properties:
+        version:
+          type: number
+          minimum: 0
+          description: Version of the board the client read. When it is sent and the board has changed since, the answer is 409
+          example: 3
+        dimensions:
+          description: New size of the board and of its grid
+          allOf:
+            - $ref: "#/components/schemas/DimensionsDto"
+        actorPositions:
+          description: Every actor on the board, one entry each. An actor left out is taken off the board; an empty list clears it
+          type: array
+          items:
+            $ref: "#/components/schemas/ActorPositionDto"
+        scenery:
+          description: Every piece of scenery of the board; an empty list removes them all
+          type: array
+          items:
+            $ref: "#/components/schemas/SceneryDto"
+      description: Changes of the layout of a board. A field that is sent replaces the stored one whole, one that is omitted is kept.
+    SetFacingDto:
+      type: object
+      properties:
+        facing:
+          type: number
+          description: Degrees clockwise from the positive x axis (0 right, 90 down). Any number is taken and brought to 0 up to 360
+          example: 90
+      description: The direction an actor on the board turns to.
+      required:
+        - facing
+    SetMovementDto:
+      type: object
+      properties:
+        actorId:
+          type: string
+          description: Identifier of the actor that moves. It must be on the board
+          example: b7f0a6de-33a1-4f0c-8a55-6f1f0d5c2e91
+        round:
+          type: number
+          minimum: 0
+          description: Round of the action. The movements of earlier rounds are dropped
+          example: 1
+        destination:
+          description: Where the actor means to go, inside the board
+          allOf:
+            - $ref: "#/components/schemas/PointDto"
+      description: Where a movement action goes on the board.
+      required:
+        - actorId
+        - round
+        - destination
+    PlaceMovementDto:
+      type: object
+      properties:
+        to:
+          description: Where the movement ended, inside the board
+          allOf:
+            - $ref: "#/components/schemas/PointDto"
+      description: Where a resolved movement ended.
+      required:
+        - to
+externalDocs:
+  description: Project documentation
+  url: https://github.com/labcabrera/rmu-api-tactical-board/tree/master/docs

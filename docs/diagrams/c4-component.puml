@@ -1,0 +1,39 @@
+@startuml c4-component
+!include <C4/C4_Component>
+
+title rmu-api-tactical-board - Components
+
+System_Ext(frontends, "RMU Engine frontends", "Shell and the tactical board micro frontend.")
+System_Ext(tactical_api, "rmu-api-tactical", "Tactical games, their actors and who may do what in them.")
+System_Ext(keycloak, "Keycloak", "Identity provider of the rmu realm.")
+System_Ext(kafka, "Kafka", "Event broker.")
+
+System_Boundary(board, "rmu-api-tactical-board") {
+  Component(rest_api, "REST controller", "NestJS", "Exposes the operations of the OpenAPI contract and validates requests.")
+  Component(security, "Authentication", "Passport JWT", "Validates access tokens.")
+  Component(notices, "Live notices", "Server-sent events", "Tell the clients of a board that it changed.")
+  Component(handlers, "Command and query handlers", "NestJS CQRS", "Load the game, check what the caller may do and run the use case.")
+  Component(domain, "Domain model", "TypeScript", "The board, with the rules of its layout and of its movements.")
+  Component(repository, "Repository adapter", "Mongoose", "Loads and saves boards with a version check.")
+  Component(tactical_client, "Tactical client", "fetch", "Reads a game with the token of the caller and validates the answer.")
+  Component(consumer, "Event consumer", "NestJS microservices", "Deletes the board of a deleted game.")
+  ContainerDb(database, "Board database", "MongoDB", "Stores one board per game.")
+}
+
+Rel(frontends, rest_api, "Read and change the board of a game", "REST/HTTPS")
+Rel(rest_api, security, "Authenticates through")
+Rel(security, keycloak, "Reads the signing keys", "HTTP")
+Rel(rest_api, handlers, "Dispatches commands and queries to")
+Rel(rest_api, notices, "Announces every write through")
+Rel(notices, frontends, "Sends notices", "SSE")
+Rel(handlers, domain, "Applies the rules of")
+Rel(handlers, repository, "Loads and saves through")
+Rel(handlers, tactical_client, "Reads the game through")
+Rel(tactical_client, tactical_api, "Reads a game and what the caller may do in it", "REST/HTTP")
+Rel(repository, database, "Reads and writes", "MongoDB wire protocol")
+Rel(kafka, consumer, "Delivers the deleted games of rmu-api-tactical", "Kafka")
+Rel(consumer, handlers, "Dispatches the deletion to")
+Rel(consumer, notices, "Ends the streams of the game through")
+
+SHOW_LEGEND()
+@enduml
