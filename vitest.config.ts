@@ -10,7 +10,7 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       include: ['src/**/*.ts'],
-      exclude: ['src/main.ts', 'src/**/*.module.ts'],
+      exclude: ['src/main.ts', 'src/telemetry.ts', 'src/**/*.module.ts'],
       reporter: ['text', 'lcov', 'html'],
       thresholds: {
         'src/modules/boards/domain/**/*.ts': { lines: 90, branches: 85 },
